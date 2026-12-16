@@ -207,7 +207,9 @@ export default function TelemetryUploadZone({
       {/* Upload & Files Workspace */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 scroll-thin">
         {/* Drag and Drop Dropzone */}
+        {/* [GENIE | 2026-12-08 16:30 IST] guide anchor */}
         <div
+          data-genie="upload-zone"
           onDragOver={(e) => {
             e.preventDefault()
             setDrag(true)

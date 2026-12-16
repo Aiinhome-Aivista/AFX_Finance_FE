@@ -12,7 +12,7 @@ export default function FmcgWorkspace() {
           onClick={() => nav('/apps')}
           className="inline-flex items-center gap-2 text-xs font-semibold text-mute hover:text-ink mb-6 cursor-pointer"
         >
-          <ArrowLeft size={14} /> Back to Model Selection
+          <ArrowLeft size={14} /> Back to Business Area Selection
         </button>
 
         <div className="card p-8 text-center border border-line bg-surface">
@@ -32,7 +32,7 @@ export default function FmcgWorkspace() {
               onClick={() => nav('/apps')}
               className="btn-primary text-xs px-4 py-2"
             >
-              Return to Model Selection
+              Return to Business Area Selection
             </button>
             <button
               type="button"

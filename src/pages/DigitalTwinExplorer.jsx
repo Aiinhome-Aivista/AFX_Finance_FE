@@ -491,7 +491,7 @@ export default function DigitalTwinExplorer() {
 
         {/* Worked Domains Tabs Bar */}
         {workedDomains && workedDomains.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scroll-thin">
+          <div data-genie="twin-tabs" /* [GENIE | 2026-12-08 17:10 IST] */ className="flex items-center gap-2 overflow-x-auto pb-1 scroll-thin">
             <span className="text-xs font-bold text-muted uppercase tracking-wider shrink-0 mr-1 flex items-center gap-1.5">
               <Compass size={14} className="text-brand" />
               <span>Worked Domains:</span>

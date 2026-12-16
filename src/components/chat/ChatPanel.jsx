@@ -416,7 +416,7 @@ export default function ChatPanel({
       </div>
 
       {/* Messages Thread */}
-      <div className="scroll-thin flex-1 space-y-3.5 overflow-y-auto p-4" role="log" aria-live="polite">
+      <div className="scroll-thin flex-1 space-y-3.5 overflow-y-auto p-4" role="log" aria-live="polite" data-genie="chat-thread">
         {activeSnap.messages.map((m, idx) => {
           const isUser = m.role === 'user'
           const isDecisionMsg = m.kind === 'decision' || m.meta?.awaiting_session_decision
@@ -528,7 +528,7 @@ export default function ChatPanel({
 
           {/* Session decision quick banner if awaiting decision */}
           {activeSnap.awaiting_session_decision && !isComplete && (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-xs">
+            <div data-genie="session-decision" className="flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-xs">
               <span className="font-semibold text-amber-600 dark:text-amber-400">
                 Ready to proceed, or continue exploring?
               </span>
@@ -600,6 +600,7 @@ export default function ChatPanel({
                 onClick={skip}
                 disabled={busy || !q}
                 title="Skip this question"
+                data-genie="skip"
               >
                 <SkipForward size={11} /> Skip
               </button>
@@ -628,6 +629,7 @@ export default function ChatPanel({
               }
               disabled={busy}
               aria-label="Message the assistant"
+              data-genie="chat-input" // [GENIE | 2026-12-08 16:30 IST] guide anchor
             />
 
             <button

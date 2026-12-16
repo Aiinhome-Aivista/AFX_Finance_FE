@@ -113,7 +113,7 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
             </div>
           </Link>
 
-          {/* Persistent Chevron Arrow Progress Tracker (hidden on Model Selection / apps page) */}
+          {/* Persistent Chevron Arrow Progress Tracker (hidden on Business Area Selection / apps page) */}
           <div className="flex justify-start min-w-0 ml-2 sm:ml-4 mr-auto">
             {!isAnalyst && !isModelSelectionPage && <ChevronTracker />}
           </div>
@@ -128,6 +128,7 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
                 className="btn-primary btn-sm inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl shadow-xs cursor-pointer hover:scale-[1.02] transition"
                 title={nextLabel || "Next step"}
                 data-testid="header-next-btn"
+                data-genie="next-button" // [GENIE | 2026-12-08 16:30 IST] guide anchor
               >
                 <span>{nextLabel || 'Next'}</span>
                 <ChevronRight size={14} />

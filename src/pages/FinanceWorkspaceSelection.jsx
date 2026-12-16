@@ -7,6 +7,7 @@ import { Loading, Spinner } from '../components/common/States'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { domains } from '../api'
+import { useGenieState } from '../genie/GenieProvider' // [GENIE | 2026-12-08 17:10 IST]
 
 const sortModelsByRecent = (list) => {
   return [...(list || [])]
@@ -23,10 +24,10 @@ export default function FinanceWorkspaceSelection() {
   const { isAnalyst } = useAuth()
   const toast = useToast()
 
-  // 1. My Finance Models: Populated directly from backend database API
+  // 1. My Finance Workspaces: Populated directly from backend database API
   const [savedModels, setSavedModels] = useState([])
 
-  // 2. Published Models: Populated directly from backend database API
+  // 2. Published Workspaces: Populated directly from backend database API
   const [publishedModels, setPublishedModels] = useState([])
   const [loading, setLoading] = useState(true)
 
@@ -151,7 +152,7 @@ export default function FinanceWorkspaceSelection() {
     }
   }
 
-  // Method 2: Publish action (moves model from My Finance Models to Published Models and saves to backend database)
+  // Method 2: Publish action (moves model from My Finance Workspaces to Published Workspaces and saves to backend database)
   const handlePublishModel = (modelName) => {
     const targetName = modelName || selectedMyModel
     if (!targetName) return
@@ -170,11 +171,11 @@ export default function FinanceWorkspaceSelection() {
       certifiedBy: 'A3 (Data Architect)',
     }
 
-    // 1. Add to Published Models
+    // 1. Add to Published Workspaces
     const nextPublished = [pubItem, ...publishedModels.filter((p) => p.name !== targetName)]
     setPublishedModels(nextPublished)
 
-    // 2. Remove from My Finance Models (transfer across)
+    // 2. Remove from My Finance Workspaces (transfer across)
     const nextSaved = sortModelsByRecent(savedModels.filter((x) => x.name !== targetName))
     setSavedModels(nextSaved)
 
@@ -338,7 +339,7 @@ export default function FinanceWorkspaceSelection() {
         sessionStorage.setItem('afx_active_wf_planning_budgeting_forecasting', String(res.workflow_id))
       }
 
-      // 3. Immediately reflect in local state so it appears in "My Finance Models"
+      // 3. Immediately reflect in local state so it appears in "My Finance Workspaces"
       const newModelEntry = {
         name: cleanName,
         slug: 'planning-budgeting-forecasting',
@@ -362,11 +363,21 @@ export default function FinanceWorkspaceSelection() {
     }
   }
 
+  // [GENIE | 2026-12-08 17:10 IST, fixed 2026-12-08 17:35 IST] must run BEFORE the `if (loading) return` below —
+  // a hook after an early return changes the hook count between renders and crashes the page (blank screen).
+  // Tell the Genie assistant what is on screen and what the user has picked
+  useGenieState('workspace-selection', {
+    myCount: savedModels.length,
+    publishedCount: publishedModels.length,
+    selected: selectedTargetModel ? String(selectedTargetModel.name || selectedTargetModel).replace(/_/g, ' ') : null,
+    newModalOpen,
+  })
+
   if (loading) {
     return (
       <Layout hideWorkflowBar>
         <div className="min-h-[70vh] flex flex-col items-center justify-center">
-          <Loading label="Loading finance models…" className="text-base" />
+          <Loading label="Loading finance workspaces…" className="text-base" />
         </div>
       </Layout>
     )
@@ -382,7 +393,7 @@ export default function FinanceWorkspaceSelection() {
             className="inline-flex items-center gap-1.5 text-xs text-mute hover:text-ink font-semibold transition"
           >
             <ArrowLeft size={14} />
-            <span>Back to Domain Model Selection</span>
+            <span>Back to Business Area Selection</span>
           </Link>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -397,11 +408,11 @@ export default function FinanceWorkspaceSelection() {
               <p className="text-xs sm:text-sm text-mute">
                 {isAnalyst ? (
                   <>
-                    Select a governed <span className="text-[#10b981] font-semibold">Digital Twin</span> model from Published Models and click Go.
+                    Select a governed <span className="text-[#10b981] font-semibold">Digital Twin</span> workspace from Published Workspaces and click Go.
                   </>
                 ) : (
                   <>
-                    Select your customized model on the left, use the arrow to publish as a governed{' '}
+                    Select your customized workspace on the left, use the arrow to publish as a governed{' '}
                     <span className="text-[#10b981] font-semibold">Digital Twin</span> on the right, then click Go.
                   </>
                 )}
@@ -413,6 +424,7 @@ export default function FinanceWorkspaceSelection() {
               <button
                 type="button"
                 onClick={handleOpenNewModal}
+                data-genie="new-workspace"
                 className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold bg-[#10b981] hover:bg-[#059669] text-[#0b1320] shadow-sm transition cursor-pointer"
                 title="Create a new Finance workspace"
               >
@@ -444,10 +456,11 @@ export default function FinanceWorkspaceSelection() {
         )}
 
         {isAnalyst ? (
-          /* Data Analyst View: ONLY Published Models */
+          /* Data Analyst View: ONLY Published Workspaces */
           <div className="max-w-2xl mx-auto mt-4">
             <section
-              aria-label="Published Models"
+              data-genie="published-models"
+              aria-label="Published Workspaces"
               className="card p-5 border border-line bg-surface flex flex-col min-h-[380px] shadow-2xs"
             >
               <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
@@ -456,7 +469,7 @@ export default function FinanceWorkspaceSelection() {
                     <ShieldCheck size={16} />
                   </div>
                   <div>
-                    <h2 className="text-sm font-bold text-ink">Published Models</h2>
+                    <h2 className="text-sm font-bold text-ink">Published Workspaces</h2>
                     <p className="text-xs text-mute">Enterprise Governed Digital Twins</p>
                   </div>
                 </div>
@@ -468,7 +481,7 @@ export default function FinanceWorkspaceSelection() {
               {publishedModels.length === 0 ? (
                 <div className="flex-1 flex items-center justify-center text-center p-6">
                   <p className="text-xs text-mute">
-                    No certified digital twin models published yet.
+                    No certified digital twin workspaces published yet.
                   </p>
                 </div>
               ) : (
@@ -519,9 +532,10 @@ export default function FinanceWorkspaceSelection() {
         ) : (
           /* Data Architect View: 2-Column Side-by-Side View with Center Arrow Transfer */
           <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-4 items-stretch mt-4">
-            {/* Left Column: My Finance Models (Only Saved Models) */}
+            {/* Left Column: My Finance Workspaces (Only Saved Models) */}
             <section
-              aria-label="My Finance Models"
+              data-genie="my-models"
+              aria-label="My Finance Workspaces"
               className="card p-5 border border-line bg-surface flex flex-col min-h-[380px] shadow-2xs"
             >
               <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
@@ -530,7 +544,7 @@ export default function FinanceWorkspaceSelection() {
                     <FolderKanban size={15} />
                   </div>
                   <div>
-                    <h2 className="text-sm font-bold text-ink">My Finance Models</h2>
+                    <h2 className="text-sm font-bold text-ink">My Finance Workspaces</h2>
                   </div>
                 </div>
                 <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-surface2 border border-line text-mute">
@@ -582,7 +596,7 @@ export default function FinanceWorkspaceSelection() {
                               handlePublishModel(m.name)
                             }}
                             className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#10b981]/15 text-[#10b981] hover:bg-[#10b981] hover:text-[#0b1320] border border-[#10b981]/40 transition inline-flex items-center gap-1 cursor-pointer"
-                            title="Directly publish this model into Published Models"
+                            title="Directly publish this workspace into Published Workspaces"
                           >
                             <ShieldCheck size={11} />
                             <span>Publish →</span>
@@ -595,14 +609,15 @@ export default function FinanceWorkspaceSelection() {
               )}
             </section>
 
-            {/* Center Arrow Transfer Control (Directly matching sketch: [Finance Model] -> [Published Models]) */}
+            {/* Center Arrow Transfer Control (Directly matching sketch: [Finance Model] -> [Published Workspaces]) */}
             <div className="flex md:flex-col items-center justify-center gap-3 py-4">
               <button
                 type="button"
                 onClick={() => handlePublishModel(selectedMyModel)}
                 disabled={!selectedMyModel}
-                aria-label="Publish selected model to Published Models"
-                title={selectedMyModel ? `Publish "${selectedMyModel.replace(/_/g, ' ')}" to Published Models` : 'Select a saved model on the left to publish'}
+                aria-label="Publish selected workspace to Published Workspaces"
+                data-genie="publish-arrow"
+                title={selectedMyModel ? `Publish "${selectedMyModel.replace(/_/g, ' ')}" to Published Workspaces` : 'Select a saved workspace on the left to publish'}
                 className={`h-11 w-11 rounded-xl border flex items-center justify-center transition-all ${selectedMyModel
                   ? 'bg-[#10b981] border-[#10b981] text-[#0b1320] shadow-md shadow-[#10b981]/25 hover:bg-[#34d399] cursor-pointer'
                   : 'bg-surface border-line text-mute opacity-40 cursor-not-allowed'
@@ -612,9 +627,10 @@ export default function FinanceWorkspaceSelection() {
               </button>
             </div>
 
-            {/* Right Column: Published Models (Only Finalized / Published Models) */}
+            {/* Right Column: Published Workspaces (Only Finalized / Published Workspaces) */}
             <section
-              aria-label="Published Models"
+              data-genie="published-models"
+              aria-label="Published Workspaces"
               className="card p-5 border border-line bg-surface flex flex-col min-h-[380px] shadow-2xs"
             >
               <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
@@ -623,7 +639,7 @@ export default function FinanceWorkspaceSelection() {
                     <ShieldCheck size={16} />
                   </div>
                   <div>
-                    <h2 className="text-sm font-bold text-ink">Published Models</h2>
+                    <h2 className="text-sm font-bold text-ink">Published Workspaces</h2>
                     <p className="text-xs text-mute">Enterprise Governed Digital Twins</p>
                   </div>
                 </div>
@@ -683,7 +699,7 @@ export default function FinanceWorkspaceSelection() {
           <div className="text-xs text-mute">
             {selectedTargetModel ? (
               <span>
-                Selected Model:{' '}
+                Selected Workspace:{' '}
                 <strong className="text-ink font-bold text-sm ml-1 font-mono">
                   {selectedTargetModel.name}
                 </strong>
@@ -698,9 +714,9 @@ export default function FinanceWorkspaceSelection() {
                 )}
               </span>
             ) : isAnalyst ? (
-              <span>Click any published model to select it and click Go to inspect the digital twin.</span>
+              <span>Click any published workspace to select it and click Go to inspect the digital twin.</span>
             ) : (
-              <span>Select any saved or published model to select it and click Go, or click + New to create a fresh model.</span>
+              <span>Select any saved or published workspace and click Go, or click + New to create a fresh workspace.</span>
             )}
           </div>
 
@@ -709,6 +725,7 @@ export default function FinanceWorkspaceSelection() {
               type="button"
               onClick={handleGo}
               disabled={!selectedTargetModel}
+              data-genie="go-button"
               className={`inline-flex items-center gap-2 rounded-xl px-7 py-2.5 text-sm font-bold transition-all ${selectedTargetModel
                 ? 'cursor-pointer bg-[#10b981] text-[#0b1320] shadow-md shadow-[#10b981]/30 ring-2 ring-[#10b981]/50 hover:bg-[#34d399]'
                 : 'bg-surface2 border border-line text-mute opacity-50 cursor-not-allowed'
@@ -773,6 +790,7 @@ export default function FinanceWorkspaceSelection() {
                   value={newWorkspaceInput}
                   onChange={(e) => setNewWorkspaceInput(e.target.value)}
                   placeholder="e.g. 23 Nov WS 1"
+                  data-genie="new-workspace-name"
                   autoFocus
                   className={`w-full rounded-xl border bg-surface2 px-3.5 py-2 text-sm text-ink font-medium focus:outline-none focus:ring-1 ${
                     isDuplicateName

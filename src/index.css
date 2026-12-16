@@ -342,3 +342,148 @@ body {
 .scroll-none::-webkit-scrollbar {
   display: none;
 }
+/* ==========================================================================================
+   [GENIE | 2026-12-08 17:50 IST] Animated Genie character (components/genie/GenieAvatar.jsx)
+   ========================================================================================== */
+.genie-avatar { overflow: visible; }
+.genie-avatar * { transform-box: fill-box; }
+.genie-avatar .genie-mouth,
+.genie-avatar .genie-eyes-happy { opacity: 0; }
+
+/* moods (static parts) */
+.genie-mood-happy .genie-eyes-open { opacity: 0; }
+.genie-mood-happy .genie-eyes-happy { opacity: 1; }
+.genie-mood-talk .genie-smile { opacity: 0; }
+.genie-mood-talk .genie-mouth { opacity: 1; }
+
+/* Genie backdrop (launcher orb + panel badge): a soft periwinkle gradient — never white, never black.
+   Mid-tone so the pastel character stands out, and distinct from both the light and the dark page surfaces. */
+.genie-orb, .genie-badge {
+  background: radial-gradient(circle at 50% 28%, #c3cdf3 0%, #9aaae6 55%, #8496d6 100%);
+  box-shadow: inset 0 1px 2px rgba(255,255,255,0.55), inset 0 -3px 8px rgba(80,95,170,0.25);
+}
+.dark .genie-orb, .dark .genie-badge {
+  background: radial-gradient(circle at 50% 28%, #6a70b4 0%, #4f5596 55%, #3d4379 100%);
+  box-shadow: inset 0 1px 2px rgba(255,255,255,0.22), inset 0 -3px 8px rgba(15,18,45,0.35);
+}
+
+/* animations */
+.genie-anim .genie-float { animation: genie-float 3.2s ease-in-out infinite; transform-origin: 50% 100%; }
+.genie-anim .genie-tail { animation: genie-tail 2.6s ease-in-out infinite; transform-origin: 50% 0%; }
+.genie-anim .genie-eye { animation: genie-blink 4.6s ease-in-out infinite; transform-origin: 50% 50%; }
+.genie-anim .genie-head { animation: genie-tilt 6s ease-in-out infinite; transform-origin: 50% 90%; }
+.genie-anim .genie-gem { animation: genie-gem 2.4s ease-in-out infinite; transform-origin: 50% 50%; }
+.genie-anim .genie-glow { animation: genie-glow 3.2s ease-in-out infinite; transform-origin: 50% 50%; }
+.genie-anim .genie-sparkle { transform-origin: 50% 50%; animation: genie-sparkle 2.8s ease-in-out infinite; }
+.genie-anim .genie-sparkle-2 { animation-delay: 0.9s; }
+.genie-anim .genie-sparkle-3 { animation-delay: 1.7s; }
+.genie-anim.genie-mood-talk .genie-mouth { animation: genie-talk 0.45s ease-in-out infinite; transform-origin: 50% 50%; }
+.genie-anim.genie-mood-talk .genie-float { animation-duration: 1.6s; }
+.genie-anim.genie-mood-happy .genie-float { animation: genie-bounce 1.8s ease-in-out infinite; transform-origin: 50% 100%; }
+
+@keyframes genie-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
+@keyframes genie-bounce { 0%, 100% { transform: translateY(0) scale(1); } 40% { transform: translateY(-3px) scale(1.02, 0.98); } 60% { transform: translateY(-3px) scale(0.99, 1.01); } }
+@keyframes genie-tail { 0%, 100% { transform: rotate(-6deg) skewX(-4deg); } 50% { transform: rotate(6deg) skewX(4deg); } }
+@keyframes genie-blink { 0%, 44%, 50%, 100% { transform: scaleY(1); } 47% { transform: scaleY(0.1); } }
+@keyframes genie-tilt { 0%, 100% { transform: rotate(0deg); } 30% { transform: rotate(-3deg); } 65% { transform: rotate(3deg); } }
+@keyframes genie-gem { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.45) drop-shadow(0 0 1.5px #ffb8cf); } }
+@keyframes genie-glow { 0%, 100% { opacity: 0.55; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.04); } }
+@keyframes genie-sparkle { 0%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); } 45%, 55% { opacity: 1; transform: scale(1) rotate(45deg); } }
+@keyframes genie-wave { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-18deg); } 75% { transform: rotate(12deg); } }
+@keyframes genie-talk { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1.15); } }
+@keyframes genie-appear { 0% { opacity: 0; transform: translateY(14px) scale(0.6); } 70% { opacity: 1; transform: translateY(-3px) scale(1.05); } 100% { transform: translateY(0) scale(1); } }
+.genie-launcher-enter { animation: genie-appear 0.7s cubic-bezier(.2,.9,.3,1.3) both; }
+
+/* "acts" — one-shot gestures / moves picked in GenieAvatar.jsx (each eases in and out of the resting pose) */
+.genie-anim .genie-act { transform-origin: 50% 100%; }
+/* arms rest down and pivot from the shoulders (view-box coordinates) */
+.genie-avatar .genie-arm { transform-box: view-box; transform-origin: 42px 36px; }
+.genie-avatar .genie-arm-l { transform-box: view-box; transform-origin: 22px 36px; }
+.genie-anim .genie-arm { animation: genie-arm-idle 4.6s ease-in-out infinite; }
+.genie-anim .genie-arm-l { animation: genie-arm-idle-l 5.2s ease-in-out infinite; }
+.genie-anim .genie-ground { transform-origin: 50% 50%; animation: genie-ground 3.2s ease-in-out infinite; }
+@keyframes genie-arm-idle { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-4deg); } }
+@keyframes genie-arm-idle-l { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(4deg); } }
+@keyframes genie-ground { 0%, 100% { transform: scaleX(1); opacity: 0.28; } 50% { transform: scaleX(0.9); opacity: 0.22; } }
+
+/* body moves */
+.genie-act-hop .genie-act { animation: genie-act-hop 1.5s cubic-bezier(.3,.7,.4,1) both; }
+.genie-act-sway .genie-act { animation: genie-act-sway 1.8s ease-in-out both; }
+.genie-act-nod .genie-act { animation: genie-act-nod 1.6s ease-in-out both; }
+.genie-act-zoom .genie-act { animation: genie-act-zoom 1.6s ease-in-out both; }
+.genie-act-wiggle .genie-act { animation: genie-act-wiggle 1.2s ease-in-out both; }
+.genie-act-bow .genie-act { animation: genie-act-bow 1.9s ease-in-out both; }
+.genie-act-hop .genie-ground, .genie-act-cheer .genie-ground { animation: genie-ground-hop 1.5s ease-in-out both; }
+.genie-act-hop .genie-sparkle, .genie-act-zoom .genie-sparkle, .genie-act-flourish .genie-sparkle, .genie-act-twirl .genie-sparkle, .genie-act-whirl .genie-sparkle { animation-duration: 1.2s; }
+
+/* real 3D turns: the whole figure turns in perspective (svg element), the face hides when turned away,
+   the figure lifts a little, dims at the edges and its ground shadow shrinks */
+.genie-avatar.genie-act-twirl { animation: genie-spin 2.3s both; }
+.genie-avatar.genie-act-whirl { animation: genie-whirl 3.3s both; }
+.genie-avatar.genie-act-look { animation: genie-look 2.4s ease-in-out both; }
+.genie-act-twirl .genie-face { animation: genie-face-twirl 2.3s both; }
+.genie-act-whirl .genie-face { animation: genie-face-whirl 3.3s both; }
+.genie-act-twirl .genie-act { animation: genie-lift-twirl 2.3s both; }
+.genie-act-whirl .genie-act { animation: genie-lift-whirl 3.3s both; }
+.genie-act-twirl .genie-ground, .genie-act-whirl .genie-ground { animation: genie-ground-spin 2.3s both; }
+.genie-act-whirl .genie-ground { animation-duration: 3.3s; }
+.genie-act-twirl .genie-tail, .genie-act-whirl .genie-tail { animation-duration: 0.8s; }
+@keyframes genie-spin { 0%, 12% { transform: perspective(260px) rotateY(0deg); } 88%, 100% { transform: perspective(260px) rotateY(360deg); } }
+@keyframes genie-whirl { 0%, 10% { transform: perspective(260px) rotateY(0deg); } 90%, 100% { transform: perspective(260px) rotateY(720deg); } }
+@keyframes genie-look { 0%, 100% { transform: perspective(300px) rotateY(0deg); } 25% { transform: perspective(300px) rotateY(-24deg); } 55% { transform: perspective(300px) rotateY(20deg); } 80% { transform: perspective(300px) rotateY(-6deg); } }
+@keyframes genie-face-twirl { 0%, 35% { opacity: 1; } 39%, 61% { opacity: 0; } 65%, 100% { opacity: 1; } }
+@keyframes genie-face-whirl { 0%, 26% { opacity: 1; } 29%, 42% { opacity: 0; } 45%, 54% { opacity: 1; } 57%, 70% { opacity: 0; } 73%, 100% { opacity: 1; } }
+@keyframes genie-lift-twirl { 0%, 100% { transform: translateY(0); filter: brightness(1); } 12% { transform: translateY(-3px); } 38%, 62% { filter: brightness(0.9); } 50% { transform: translateY(-4px); filter: brightness(0.86); } 88% { transform: translateY(-3px); filter: brightness(1); } }
+@keyframes genie-lift-whirl { 0%, 100% { transform: translateY(0); filter: brightness(1); } 10% { transform: translateY(-4px); } 28%, 44%, 56%, 72% { filter: brightness(0.9); } 36%, 64% { filter: brightness(0.86); } 50% { filter: brightness(1); } 50.1% { transform: translateY(-5px); } 90% { transform: translateY(-4px); filter: brightness(1); } }
+@keyframes genie-ground-spin { 0%, 100% { transform: scaleX(1); opacity: 0.28; } 12%, 88% { transform: scaleX(0.72); opacity: 0.16; } }
+@keyframes genie-ground-hop { 0%, 100% { transform: scaleX(1); opacity: 0.28; } 40% { transform: scaleX(0.7); opacity: 0.14; } 60% { transform: scaleX(1.05); opacity: 0.3; } }
+
+/* hand gestures (right arm: negative angles raise it; left arm: positive angles raise it) */
+.genie-act-wave .genie-arm { animation: genie-g-wave 2.2s ease-in-out both; }
+.genie-act-point .genie-arm { animation: genie-g-point 2s ease-in-out both; }
+.genie-act-present .genie-arm-l { animation: genie-g-present 2s ease-in-out both; }
+.genie-act-explain .genie-arm { animation: genie-g-explain 2.3s ease-in-out both; }
+.genie-act-cheer .genie-arm { animation: genie-g-cheer-r 1.9s ease-in-out both; }
+.genie-act-cheer .genie-arm-l { animation: genie-g-cheer-l 1.9s ease-in-out both; }
+.genie-act-cheer .genie-act { animation: genie-act-hop 1.9s ease-in-out both; }
+.genie-act-openarms .genie-arm { animation: genie-g-open-r 2.1s ease-in-out both; }
+.genie-act-openarms .genie-arm-l { animation: genie-g-open-l 2.1s ease-in-out both; }
+.genie-act-shrug .genie-arm { animation: genie-g-shrug-r 1.6s ease-in-out both; }
+.genie-act-shrug .genie-arm-l { animation: genie-g-shrug-l 1.6s ease-in-out both; }
+.genie-act-shrug .genie-act { animation: genie-act-shrug 1.6s ease-in-out both; }
+.genie-act-flourish .genie-arm { animation: genie-g-flourish-r 2.3s ease-in-out both; }
+.genie-act-flourish .genie-arm-l { animation: genie-g-flourish-l 2.3s ease-in-out both; }
+.genie-act-flourish .genie-head { animation: genie-tilt 2.3s ease-in-out both; }
+.genie-act-bow .genie-arm { animation: genie-g-bow-r 1.9s ease-in-out both; }
+.genie-act-bow .genie-arm-l { animation: genie-g-bow-l 1.9s ease-in-out both; }
+.genie-act-explain .genie-act { animation: genie-act-sway 2.3s ease-in-out both; }
+.genie-act-present .genie-act { animation: genie-act-lean-l 2s ease-in-out both; }
+.genie-act-point .genie-act { animation: genie-act-lean-r 2s ease-in-out both; }
+
+@keyframes genie-act-hop { 0%, 100% { transform: translateY(0) scale(1, 1); } 15% { transform: translateY(0) scale(1.06, 0.92); } 40% { transform: translateY(-7px) scale(0.96, 1.06); } 60% { transform: translateY(0) scale(1.05, 0.94); } 75% { transform: translateY(-3px) scale(1, 1); } 90% { transform: translateY(0) scale(1.02, 0.98); } }
+@keyframes genie-act-sway { 0%, 100% { transform: rotate(0) translateX(0); } 25% { transform: rotate(-5deg) translateX(-1.5px); } 75% { transform: rotate(5deg) translateX(1.5px); } }
+@keyframes genie-act-lean-l { 0%, 100% { transform: rotate(0); } 30%, 75% { transform: rotate(-4deg); } }
+@keyframes genie-act-lean-r { 0%, 100% { transform: rotate(0); } 30%, 75% { transform: rotate(4deg); } }
+@keyframes genie-act-nod { 0%, 100% { transform: rotate(0) translateY(0); } 20% { transform: rotate(5deg) translateY(1.5px); } 40% { transform: rotate(0) translateY(0); } 60% { transform: rotate(5deg) translateY(1.5px); } 80% { transform: rotate(0) translateY(0); } }
+@keyframes genie-act-zoom { 0%, 100% { transform: scale(1); } 40%, 60% { transform: scale(1.14); } }
+@keyframes genie-act-wiggle { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(-9deg); } 35% { transform: rotate(8deg); } 55% { transform: rotate(-6deg); } 75% { transform: rotate(4deg); } }
+@keyframes genie-act-bow { 0%, 100% { transform: rotate(0) translateY(0); } 35%, 60% { transform: rotate(14deg) translateY(2px); } }
+@keyframes genie-act-shrug { 0%, 100% { transform: translateY(0); } 25%, 45%, 65% { transform: translateY(-1.5px); } 35%, 55% { transform: translateY(-0.5px); } }
+@keyframes genie-g-wave { 0%, 100% { transform: rotate(0); } 18% { transform: rotate(-108deg); } 30% { transform: rotate(-92deg); } 42% { transform: rotate(-120deg); } 54% { transform: rotate(-92deg); } 66% { transform: rotate(-120deg); } 80% { transform: rotate(-106deg); } }
+@keyframes genie-g-point { 0%, 100% { transform: rotate(0); } 22%, 75% { transform: rotate(-64deg); } 40% { transform: rotate(-72deg); } 55% { transform: rotate(-60deg); } }
+@keyframes genie-g-present { 0%, 100% { transform: rotate(0); } 25%, 75% { transform: rotate(72deg); } 40% { transform: rotate(60deg); } 55% { transform: rotate(74deg); } }
+@keyframes genie-g-explain { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(-52deg); } 30% { transform: rotate(-38deg); } 45% { transform: rotate(-58deg); } 60% { transform: rotate(-40deg); } 78% { transform: rotate(-50deg); } }
+@keyframes genie-g-cheer-r { 0%, 100% { transform: rotate(0); } 25%, 75% { transform: rotate(-138deg); } 40%, 60% { transform: rotate(-124deg); } 50% { transform: rotate(-142deg); } }
+@keyframes genie-g-cheer-l { 0%, 100% { transform: rotate(0); } 25%, 75% { transform: rotate(138deg); } 40%, 60% { transform: rotate(124deg); } 50% { transform: rotate(142deg); } }
+@keyframes genie-g-open-r { 0%, 100% { transform: rotate(0); } 28%, 72% { transform: rotate(-78deg); } 50% { transform: rotate(-86deg); } }
+@keyframes genie-g-open-l { 0%, 100% { transform: rotate(0); } 28%, 72% { transform: rotate(78deg); } 50% { transform: rotate(86deg); } }
+@keyframes genie-g-shrug-r { 0%, 100% { transform: rotate(0); } 25%, 70% { transform: rotate(-34deg); } 45% { transform: rotate(-26deg); } }
+@keyframes genie-g-shrug-l { 0%, 100% { transform: rotate(0); } 25%, 70% { transform: rotate(34deg); } 45% { transform: rotate(26deg); } }
+@keyframes genie-g-flourish-r { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-50deg); } 45% { transform: rotate(-132deg); } 70% { transform: rotate(-62deg); } 85% { transform: rotate(-14deg); } }
+@keyframes genie-g-flourish-l { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(30deg); } 45% { transform: rotate(92deg); } 70% { transform: rotate(50deg); } 85% { transform: rotate(10deg); } }
+@keyframes genie-g-bow-r { 0%, 100% { transform: rotate(0); } 35%, 60% { transform: rotate(-24deg); } }
+@keyframes genie-g-bow-l { 0%, 100% { transform: rotate(0); } 35%, 60% { transform: rotate(24deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .genie-anim, .genie-anim *, .genie-launcher-enter { animation: none !important; }
+}

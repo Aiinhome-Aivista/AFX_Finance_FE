@@ -74,7 +74,7 @@ vi.mock('../api', () => ({
   },
 }))
 
-describe('Role-Based Navigation & Model Selection', () => {
+describe('Role-Based Navigation & Business Area Selection', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockAuthState = {
@@ -120,7 +120,7 @@ describe('Role-Based Navigation & Model Selection', () => {
       </MemoryRouter>
     )
 
-    const availSection = await screen.findByLabelText('Available Models')
+    const availSection = await screen.findByLabelText('Available Business Areas')
     expect(within(availSection).getByText('Finance')).toBeTruthy()
     expect(within(availSection).getByText('FMCG')).toBeTruthy()
     expect(within(availSection).getByText('Others')).toBeTruthy()
@@ -134,10 +134,10 @@ describe('Role-Based Navigation & Model Selection', () => {
     expect(await screen.findByText(/The 'Others' domain is disabled/i)).toBeTruthy()
 
     fireEvent.click(screen.getByTestId('model-card-available-finance'))
-    fireEvent.click(screen.getByLabelText('Move selected model to Subscribed Models'))
+    fireEvent.click(screen.getByLabelText('Move selected business area to Subscribed Business Areas'))
 
     await waitFor(() => expect(mockAppsApi.subscribe).toHaveBeenCalledWith('finance'))
-    const subSection = screen.getByLabelText('Subscribed Models')
+    const subSection = screen.getByLabelText('Subscribed Business Areas')
     expect(within(subSection).getByText('Finance')).toBeTruthy()
 
     // Clicking the subscribed card keeps Go active and highlighted
@@ -146,7 +146,7 @@ describe('Role-Based Navigation & Model Selection', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/finance')
   })
 
-  it('FinanceLanding renders New, My Finance Models, and Published Models tabs for Data Architect', async () => {
+  it('FinanceLanding renders New, My Finance Workspaces, and Published Workspaces tabs for Data Architect', async () => {
     mockDomainsApi.workspaceModels.mockResolvedValue({
       role: 'data_architect',
       my_models: [{ workflow_id: 10, slug: 'gl', code: 'F2', name: 'General Ledger', description: 'GL', current_step: 4, completed_steps: 3, finalized: false }],
@@ -160,11 +160,11 @@ describe('Role-Based Navigation & Model Selection', () => {
     )
 
     expect(await screen.findByRole('tab', { name: /New/i })).toBeTruthy()
-    expect(screen.getByRole('tab', { name: /My Finance Models/i })).toBeTruthy()
-    expect(screen.getByRole('tab', { name: /Published Models/i })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /My Finance Workspaces/i })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /Published Workspaces/i })).toBeTruthy()
   })
 
-  it('FinanceLanding hides New and My Finance Models completely and shows only Published Models for Data Analyst', async () => {
+  it('FinanceLanding hides New and My Finance Workspaces completely and shows only Published Workspaces for Data Analyst', async () => {
     mockAuthState = {
       user: { id: 2, email: 'analyst@afx.io', display_name: 'Analyst User', role: 'data_analyst', selected_app: null },
       role: 'data_analyst',
@@ -190,8 +190,8 @@ describe('Role-Based Navigation & Model Selection', () => {
 
     expect(await screen.findByText('General Ledger Twin')).toBeTruthy()
     expect(screen.queryByRole('tab', { name: /^New$/i })).toBeNull()
-    expect(screen.queryByRole('tab', { name: /My Finance Models/i })).toBeNull()
-    expect(screen.getByRole('tab', { name: /Published Models/i })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: /My Finance Workspaces/i })).toBeNull()
+    expect(screen.getByRole('tab', { name: /Published Workspaces/i })).toBeTruthy()
   })
 })
 

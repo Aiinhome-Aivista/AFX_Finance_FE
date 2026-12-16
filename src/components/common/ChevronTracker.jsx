@@ -100,6 +100,7 @@ export default function ChevronTracker() {
   return (
     <nav
       aria-label="Workflow Stages"
+      data-genie="stepper" // [GENIE | 2026-12-08 16:30 IST] guide anchor
       className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto py-1 scroll-none max-w-full"
     >
       {STAGES.map((stage) => {

@@ -28,6 +28,9 @@ import ChatPanel from '../components/chat/ChatPanel'
 import ProposalReview from '../components/chat/ProposalReview'
 import TelemetryUploadZone from '../components/upload/TelemetryUploadZone'
 import SaveAsModal from '../components/common/SaveAsModal'
+// [GENIE | 2026-12-08 17:10 IST] publish live page state + actions to the app-wide Genie assistant
+import { useGenieState } from '../genie/GenieProvider'
+import { latestEval } from '../lib/genieGuide'
 import useAsync from '../components/common/useAsync'
 import { chat, domains, files as filesApi, graphs, ontology } from '../api'
 import { edgeId, cleanMojibake } from '../lib/format'
@@ -974,6 +977,57 @@ export default function DomainGraph() {
     return qStr ? `/finance?${qStr}` : '/finance'
   }, [searchParams, slug])
 
+  // [GENIE | 2026-12-08 17:10 IST] Live page state for the app-wide Genie assistant (re-published on every change)
+  const genieMode = isGapMode ? 'gap' : isUploadModeActive ? 'upload' : 'business'
+  const genieLastEval = latestEval(snap?.messages || [])
+  // [GENIE | 2026-12-08 16:30 IST] "Do it for me" actions the guide can trigger
+  const handleGenieAction = (key) => {
+    if (key === 'focusChat') {
+      setActiveRightTab('chat')
+      setTimeout(() => document.querySelector('[data-genie="chat-input"]')?.focus(), 80)
+    } else if (key === 'goDataInput') {
+      setLeftViewMode('upload')
+      const next = new URLSearchParams(searchParams)
+      next.set('mode', 'upload')
+      setSearchParams(next)
+    } else if (key === 'backToGraph') {
+      setLeftViewMode('graph')
+      const next = new URLSearchParams(searchParams)
+      next.delete('mode')
+      setSearchParams(next)
+    } else if (key === 'runGap') {
+      handleProceedToGapAnalysis()
+    } else if (key === 'goReview') {
+      nextConfig.onNext()
+    }
+  }
+  useGenieState(
+    'domain',
+    {
+      mode: genieMode,
+      loading: Boolean(generating || g.loading || updatingGraph),
+      chatReady: Boolean(snap?.conversation_id),
+      openQuestion: snap?.open_question?.text || null,
+      answered: snap?.progress?.answered || 0,
+      planComplete: Boolean(snap?.progress?.plan_complete),
+      awaitingDecision: Boolean(snap?.awaiting_session_decision),
+      // only the latest quick-check result matters for guidance; keep the published state small
+      messages: genieLastEval ? [{ role: 'assistant', meta: { model_eval: genieLastEval } }] : [],
+      selectedNodeName: selected ? node?.name || selected : null,
+      activeRightTab,
+      filesCount: domainFiles.data?.files?.length || 0,
+      gapStats: gapData?.stats || null,
+      domainName: DOMMETA[domainKey]?.n || domain?.name || null,
+    },
+    {
+      focusChat: () => handleGenieAction('focusChat'),
+      goDataInput: () => handleGenieAction('goDataInput'),
+      backToGraph: () => handleGenieAction('backToGraph'),
+      runGap: () => handleGenieAction('runGap'),
+      goReview: () => handleGenieAction('goReview'),
+    },
+  )
+
   return (
     <Layout
       wide
@@ -986,10 +1040,12 @@ export default function DomainGraph() {
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             <Link
               to={allDomainsLink}
+              data-genie="all-models"
               className="group relative rounded-xl px-3 py-1.5 text-xs sm:text-[13px] font-semibold transition-all duration-200 cursor-pointer flex items-center gap-1.5 shrink-0 border border-line bg-surface/90 text-muted hover:text-ink hover:border-brand/40 hover:bg-surface2 shadow-2xs hover:-translate-y-0.5"
             >
               <ArrowLeft size={14} className="text-brand" />
-              <span className="tracking-tight">All Domains</span>
+              {/* [2026-12-08 16:17 IST] Renamed "All Domains" -> "All Models" to match the Finance landing tab */}
+              <span className="tracking-tight">All Models</span>
             </Link>
 
             {/* Active Domain Pill */}
@@ -1016,6 +1072,7 @@ export default function DomainGraph() {
                   : 'border-line bg-surface/90 text-ink/90 hover:border-brand/40 hover:bg-surface2 hover:text-ink shadow-2xs hover:-translate-y-0.5'
                   }`}
                 title="Finance master-data spine"
+                data-genie="spine"
               >
                 <span
                   className="h-2 w-2 rounded-full shrink-0 transition-transform group-hover:scale-125"
@@ -1081,10 +1138,10 @@ export default function DomainGraph() {
             />
           </div>
         ) : (
-          <div className="card relative h-[calc(100vh-90px)] min-h-[500px] overflow-hidden p-0 border border-line isolate">
+          <div data-genie="graph" className="card relative h-[calc(100vh-90px)] min-h-[500px] overflow-hidden p-0 border border-line isolate">
             {/* Step 5 Gap Analysis Discrepancy Bar */}
             {isGapMode && gapData && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-500/20 bg-red-50/80 dark:bg-red-950/40 px-3.5 py-2 text-xs">
+              <div data-genie="gap-bar" className="flex flex-wrap items-center justify-between gap-2 border-b border-red-500/20 bg-red-50/80 dark:bg-red-950/40 px-3.5 py-2 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="flex h-2.5 w-2.5 rounded-full bg-[#ef4444] animate-pulse" />
                   <span className="font-bold text-ink">Telemetry Gap Analysis:</span>
@@ -1150,6 +1207,7 @@ export default function DomainGraph() {
               <button
                 type="button"
                 onClick={() => setActiveRightTab('chat')}
+                data-genie="chat-tab"
                 className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${activeRightTab === 'chat'
                   ? 'bg-brand text-white shadow-2xs'
                   : 'text-muted hover:text-ink'
@@ -1167,6 +1225,7 @@ export default function DomainGraph() {
               <button
                 type="button"
                 onClick={() => setActiveRightTab('details')}
+                data-genie="specs-tab"
                 className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${activeRightTab === 'details'
                   ? 'bg-brand text-white shadow-2xs'
                   : 'text-muted hover:text-ink'
@@ -1384,6 +1443,8 @@ export default function DomainGraph() {
         onSave={executeSaveAs}
         onClose={() => setSaveAsOpen(false)}
       />
+
+      {/* [GENIE | 2026-12-08 17:10 IST] Genie is rendered app-wide by <GenieProvider/> (see main.jsx) */}
     </Layout>
   )
 }

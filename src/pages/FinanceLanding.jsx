@@ -57,7 +57,7 @@ export default function FinanceLanding() {
   const [showNeighbours, setShowNeighbours] = useState(true)
   const [canonModalOpen, setCanonModalOpen] = useState(false)
 
-  // Fetch workspace models (My Finance Models & Published Models)
+  // Fetch workspace models (My Finance Workspaces & Published Workspaces)
   const ws = useAsync(() => domains.workspaceModels(), [isAnalyst])
   const myModels = ws.data?.my_models || []
   const publishedModels = ws.data?.published_models || []
@@ -255,13 +255,13 @@ export default function FinanceLanding() {
       {!isAnalyst && effectiveTab === 'my' && (
         <section className="space-y-4">
           {ws.loading && !ws.data ? (
-            <Loading label="Loading your Finance models…" className="min-h-[240px]" />
+            <Loading label="Loading your Finance workspaces…" className="min-h-[240px]" />
           ) : ws.error ? (
             <ErrorState error={ws.error} onRetry={ws.reload} />
           ) : myModels.length === 0 ? (
             <div className="card p-10 text-center border border-line bg-surface">
               <FolderKanban size={28} className="mx-auto text-mute mb-3" />
-              <h3 className="text-base font-bold text-ink">No Active Finance Models Yet</h3>
+              <h3 className="text-base font-bold text-ink">No Active Finance Workspaces Yet</h3>
               <p className="text-xs text-mute mt-1 max-w-md mx-auto">
                 Switch to the <strong className="text-ink">New</strong> tab to explore a Finance sub-domain template and start building your custom Knowledge Graph.
               </p>
@@ -329,13 +329,13 @@ export default function FinanceLanding() {
       {effectiveTab === 'published' && (
         <section className="space-y-4">
           {ws.loading && !ws.data ? (
-            <Loading label="Loading published Finance models…" className="min-h-[240px]" />
+            <Loading label="Loading published Finance workspaces…" className="min-h-[240px]" />
           ) : ws.error ? (
             <ErrorState error={ws.error} onRetry={ws.reload} />
           ) : publishedModels.length === 0 ? (
             <div className="card p-10 text-center border border-line bg-surface">
               <ShieldCheck size={28} className="mx-auto text-[#10b981] mb-3" />
-              <h3 className="text-base font-bold text-ink">No Published Models Yet</h3>
+              <h3 className="text-base font-bold text-ink">No Published Workspaces Yet</h3>
               <p className="text-xs text-mute mt-1 max-w-md mx-auto">
                 Finalized Enterprise Digital Twins will appear here once a Data Architect completes review and finalization.
               </p>
@@ -429,7 +429,8 @@ export default function FinanceLanding() {
          ========================================================================= */}
           <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-line bg-surface/70 p-3 sm:p-4 backdrop-blur shadow-2xs">
             {/* Domain Tabs Navigation (Multi-row, full text, normal font size, single active color, no badges) */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 select-none">
+            {/* [GENIE | 2026-12-08 17:10 IST] guide anchors: domain tabs + graph */}
+            <div data-genie="domain-tabs" className="flex flex-wrap items-center gap-2 sm:gap-2.5 select-none">
               {/* All Sub-Domains Master Tab */}
               <button
                 id="tab-all"
@@ -441,7 +442,8 @@ export default function FinanceLanding() {
                 onClick={() => handleDomainSelect('all')}
               >
                 <Compass size={15} className={selectedDomain === 'all' ? 'text-white' : 'text-brand'} />
-                <span className="tracking-tight">All Domains</span>
+                {/* [2026-12-08 16:17 IST] Renamed "All Domains" -> "All Models" as requested */}
+                <span className="tracking-tight">All Models</span>
               </button>
 
               {/* Specific Domain Tabs (Only show all when 'all' is selected; otherwise show only selected domain) */}
@@ -452,6 +454,7 @@ export default function FinanceLanding() {
                 return (
                   <button
                     id={`tab-${dKey}`}
+                    data-genie={`domain-tab-${dKey}`}
                     key={dKey}
                     type="button"
                     className={`group relative rounded-xl px-3.5 py-2 text-xs sm:text-[13px] transition-all duration-200 cursor-pointer flex items-center gap-2 shrink-0 border ${isSelected
@@ -482,7 +485,7 @@ export default function FinanceLanding() {
          ========================================================================= */}
           <div className="flex flex-col lg:flex-row gap-4 items-stretch">
             {/* Left: SVG Canvas / Loader / Error */}
-            <div className="flex-1 min-w-0 rounded-2xl border border-line bg-surface overflow-hidden relative min-h-[550px] h-[74vh] flex flex-col justify-center items-center shadow-card">
+            <div data-genie="landing-graph" className="flex-1 min-w-0 rounded-2xl border border-line bg-surface overflow-hidden relative min-h-[550px] h-[74vh] flex flex-col justify-center items-center shadow-card">
               {loading && (
                 <div className="flex flex-col items-center justify-center gap-3 p-8">
                   <div className="relative flex items-center justify-center">

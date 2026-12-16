@@ -1273,6 +1273,7 @@ export default function Finalize() {
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             <Link
               to={backToBusinessUrl}
+              data-genie="edit-model" // [GENIE | 2026-12-08 17:10 IST] guide anchor
               className="group relative rounded-xl px-3 py-1.5 text-xs sm:text-[13px] font-semibold transition-all duration-200 cursor-pointer flex items-center gap-1.5 shrink-0 border border-line bg-surface/90 text-muted hover:text-ink hover:border-brand/40 hover:bg-surface2 shadow-2xs hover:-translate-y-0.5"
             >
               <ArrowLeft size={14} className="text-brand" />

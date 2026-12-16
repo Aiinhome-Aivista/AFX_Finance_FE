@@ -5,21 +5,23 @@ import { apps as appsApi } from '../api'
 import Layout from '../components/common/Layout'
 import { Loading, Spinner } from '../components/common/States'
 import { useAuth } from '../context/AuthContext'
+import { useGenieState } from '../genie/GenieProvider' // [GENIE | 2026-12-08 17:10 IST]
 
+// [2026-12-08 16:22 IST] Card badge label changed from 'Active Domain' to 'Active Business Area' (fallback below too)
 const APP_META = {
   finance: {
     icon: Landmark,
-    badge: 'Active Domain',
+    badge: 'Active Business Area', // [2026-12-08 16:22 IST] renamed from 'Active Domain'
     accent: '#10b981',
   },
   fmcg: {
     icon: Package,
-    badge: 'Active Domain',
+    badge: 'Active Business Area', // [2026-12-08 16:22 IST] renamed from 'Active Domain'
     accent: '#06b6d4',
   },
   supply_chain: {
     icon: Package,
-    badge: 'Active Domain',
+    badge: 'Active Business Area', // [2026-12-08 16:22 IST] renamed from 'Active Domain'
     accent: '#06b6d4',
   },
   others: {
@@ -85,7 +87,7 @@ export default function AppSelect() {
   }, [isAnalyst, effectiveSubscribed, selectedSubscribed])
 
   const syncFromPayload = (res) => {
-    // Keep all available models visible in Available Models at all times
+    // Keep all available models visible in Available Business Areas at all times
     setAvailable(DEFAULT_APPS)
 
     const rawSub = Array.isArray(res?.subscribed_apps) ? res.subscribed_apps : null
@@ -114,7 +116,7 @@ export default function AppSelect() {
       })
       .catch((e) => {
         if (!alive) return
-        setErr(e.message || 'Could not load model domains.')
+        setErr(e.message || 'Could not load business areas.')
         setAvailable(DEFAULT_APPS)
         setSubscribed([])
       })
@@ -138,13 +140,13 @@ export default function AppSelect() {
     setErr('')
     const key = selectedAvailable
 
-    // Keep Available Models intact (do not remove) and add to Subscribed Models
+    // Keep Available Business Areas intact (do not remove) and add to Subscribed Business Areas
     setAvailable(DEFAULT_APPS)
     setSubscribed((prev) => {
       if (prev.some((a) => a.key === key)) return prev
       return [...prev, appToSub]
     })
-    // Do NOT automatically select it in Subscribed Models - user must explicitly click it to activate Go
+    // Do NOT automatically select it in Subscribed Business Areas - user must explicitly click it to activate Go
     setSelectedSubscribed(null)
     setSelectedAvailable(null)
 
@@ -199,14 +201,14 @@ export default function AppSelect() {
         (selectedSubscribed === 'supply_chain' ? '/supply-chain' : `/${selectedSubscribed}`)
       nav(target)
     } catch (e) {
-      setErr(e.message || 'Could not open workspace for the selected model.')
+      setErr(e.message || 'Could not open workspace for the selected business area.')
     } finally {
       setGoBusy(false)
     }
   }
 
   const renderCard = (app, { isSelected, onClick, variant }) => {
-    const meta = APP_META[app.key] || { icon: Layers, badge: app.active === false ? 'Disabled' : 'Active Domain', accent: '#10b981' }
+    const meta = APP_META[app.key] || { icon: Layers, badge: app.active === false ? 'Disabled' : 'Active Business Area', accent: '#10b981' }
     const Icon = meta.icon
     const isDisabled = app.active === false
 
@@ -273,23 +275,33 @@ export default function AppSelect() {
     )
   }
 
+  // [GENIE | 2026-12-08 17:10 IST] tell the Genie assistant what the user has selected so far on this screen
+  useGenieState('model-selection', {
+    subscribed: effectiveSubscribed.map((a) => a.key),
+    selectedAvailable,
+    selectedSubscribed,
+    busy: busy || goBusy,
+  })
+
   return (
     <Layout hideWorkflowBar>
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
         <div className="mb-6">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#10b981]/10 border border-[#10b981]/25 text-[11px] font-semibold text-[#10b981] mb-2">
-            {isAnalyst ? 'Data Analyst Workspace' : 'Data Architect Workspace'}
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-ink tracking-tight">Model Selection</h1>
+          {isAnalyst && (
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#10b981]/10 border border-[#10b981]/25 text-[11px] font-semibold text-[#10b981] mb-2">
+              Data Analyst Workspace
+            </div>
+          )}
+          <h1 className="text-2xl sm:text-3xl font-bold text-ink tracking-tight">Business Area Selection</h1>
           <p className="text-sm text-mute mt-1">
             {isAnalyst ? (
               <>
-                Select an active domain from <strong className="text-ink">Subscribed Models</strong>, then click <strong className="text-ink">Go</strong>.
+                Select an active business area from <strong className="text-ink">Subscribed Business Areas</strong>, then click <strong className="text-ink">Go</strong>.
               </>
             ) : (
               <>
-                Select an active domain from <strong className="text-ink">Available Models</strong> (Finance, FMCG, Others) and move it to{' '}
-                <strong className="text-ink">Subscribed Models</strong>, then select a subscribed model and click{' '}
+                Select an active business area from <strong className="text-ink">Available Business Areas</strong> (Finance, FMCG, Others) and move it to{' '}
+                <strong className="text-ink">Subscribed Business Areas</strong>, then select a subscribed business area and click{' '}
                 <strong className="text-ink">Go</strong>.
               </>
             )}
@@ -309,20 +321,21 @@ export default function AppSelect() {
         )}
 
         {loading ? (
-          <Loading label="Loading domain models…" className="min-h-[280px]" />
+          <Loading label="Loading business areas…" className="min-h-[280px]" />
         ) : (
           <>
             {isAnalyst ? (
-              /* For Data Analyst: ONLY Subscribed Models panel is shown */
+              /* For Data Analyst: ONLY Subscribed Business Areas panel is shown */
               <div className="max-w-2xl mx-auto mt-4">
                 <section
-                  aria-label="Subscribed Models"
+                  data-genie="subscribed-list"
+                  aria-label="Subscribed Business Areas"
                   className="card p-5 border border-line bg-surface flex flex-col min-h-[300px] shadow-2xs"
                 >
                   <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
                     <div>
-                      <h2 className="text-sm font-bold text-ink">Subscribed Models</h2>
-                      <p className="text-xs text-mute mt-0.5">Click a subscribed model to highlight Go</p>
+                      <h2 className="text-sm font-bold text-ink">Subscribed Business Areas</h2>
+                      <p className="text-xs text-mute mt-0.5">Click a subscribed business area to highlight Go</p>
                     </div>
                     <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-surface2 border border-line text-mute">
                       {effectiveSubscribed.length}
@@ -332,7 +345,7 @@ export default function AppSelect() {
                   {effectiveSubscribed.length === 0 ? (
                     <div className="flex-1 flex items-center justify-center text-center px-4">
                       <p className="text-xs text-mute">
-                        No subscribed models available yet. Contact your Data Architect to subscribe to domains.
+                        No subscribed business areas available yet. Contact your Data Architect to subscribe to domains.
                       </p>
                     </div>
                   ) : (
@@ -353,14 +366,15 @@ export default function AppSelect() {
             ) : (
               /* For Data Architect: 3-column Available -> Arrow -> Subscribed layout */
               <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-4 items-stretch mt-4">
-                {/* Left Panel: Available Models */}
+                {/* Left Panel: Available Business Areas */}
                 <section
-                  aria-label="Available Models"
+                  data-genie="available-list"
+                  aria-label="Available Business Areas"
                   className="card p-5 border border-line bg-surface flex flex-col min-h-[300px]"
                 >
                   <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
                     <div>
-                      <h2 className="text-sm font-bold text-ink">Available Models</h2>
+                      <h2 className="text-sm font-bold text-ink">Available Business Areas</h2>
                       <p className="text-xs text-mute mt-0.5">Available domains to select and subscribe</p>
                     </div>
                     <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-surface2 border border-line text-mute">
@@ -371,7 +385,7 @@ export default function AppSelect() {
                   {available.length === 0 ? (
                     <div className="flex-1 flex items-center justify-center text-center px-4">
                       <p className="text-xs text-mute">
-                        All available domain models have been moved to Subscribed Models.
+                        All available business areas have been moved to Subscribed Business Areas.
                       </p>
                     </div>
                   ) : (
@@ -395,8 +409,9 @@ export default function AppSelect() {
                     type="button"
                     onClick={handleSubscribe}
                     disabled={!selectedAvailable || busy}
-                    aria-label="Move selected model to Subscribed Models"
-                    title="Move to Subscribed Models"
+                    aria-label="Move selected business area to Subscribed Business Areas"
+                    data-genie="subscribe-arrow"
+                    title="Move to Subscribed Business Areas"
                     className={`h-11 w-11 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${selectedAvailable && !busy
                       ? 'bg-[#10b981] border-[#10b981] text-[#0b1320] shadow-md shadow-[#10b981]/25 hover:bg-[#34d399]'
                       : 'bg-surface border-line text-mute opacity-50 cursor-not-allowed'
@@ -409,8 +424,9 @@ export default function AppSelect() {
                     type="button"
                     onClick={handleUnsubscribe}
                     disabled={!selectedSubscribed || busy}
-                    aria-label="Move selected model back to Available Models"
-                    title="Move back to Available Models"
+                    aria-label="Move selected business area back to Available Business Areas"
+                    data-genie="unsubscribe-arrow"
+                    title="Move back to Available Business Areas"
                     className={`h-9 w-9 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${selectedSubscribed && !busy
                       ? 'bg-surface2 border-line text-ink hover:border-[#10b981]/60'
                       : 'bg-surface border-line text-mute opacity-40 cursor-not-allowed'
@@ -420,15 +436,16 @@ export default function AppSelect() {
                   </button>
                 </div>
 
-                {/* Right Panel: Subscribed Models */}
+                {/* Right Panel: Subscribed Business Areas */}
                 <section
-                  aria-label="Subscribed Models"
+                  data-genie="subscribed-list"
+                  aria-label="Subscribed Business Areas"
                   className="card p-5 border border-line bg-surface flex flex-col min-h-[300px]"
                 >
                   <div className="flex items-center justify-between pb-3 mb-4 border-b border-line">
                     <div>
-                      <h2 className="text-sm font-bold text-ink">Subscribed Models</h2>
-                      <p className="text-xs text-mute mt-0.5">Click a subscribed model to highlight Go</p>
+                      <h2 className="text-sm font-bold text-ink">Subscribed Business Areas</h2>
+                      <p className="text-xs text-mute mt-0.5">Click a subscribed business area to highlight Go</p>
                     </div>
                     <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-surface2 border border-line text-mute">
                       {subscribed.length}
@@ -438,7 +455,7 @@ export default function AppSelect() {
                   {subscribed.length === 0 ? (
                     <div className="flex-1 flex items-center justify-center text-center px-4">
                       <p className="text-xs text-mute">
-                        No subscribed models yet. Select a domain from Available Models and click the arrow button.
+                        No subscribed business areas yet. Select a domain from Available Business Areas and click the arrow button.
                       </p>
                     </div>
                   ) : (
@@ -463,13 +480,13 @@ export default function AppSelect() {
               <div className="text-xs text-mute">
                 {selectedSubscribed ? (
                   <span>
-                    Selected workspace:{' '}
+                    Selected Business Area:{' '}
                     <strong className="text-ink">
                       {(effectiveSubscribed.find((a) => a.key === selectedSubscribed) || subscribed.find((a) => a.key === selectedSubscribed))?.name || selectedSubscribed}
                     </strong>
                   </span>
                 ) : (
-                  <span>Select a domain inside Subscribed Models to activate Go.</span>
+                  <span>Select a domain inside Subscribed Business Areas to activate Go.</span>
                 )}
               </div>
 
@@ -478,6 +495,7 @@ export default function AppSelect() {
                 onClick={handleGo}
                 disabled={!selectedSubscribed || goBusy}
                 data-testid="model-select-go"
+                data-genie="go-button"
                 className={`inline-flex items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-semibold transition-all cursor-pointer ${selectedSubscribed && !goBusy
                   ? 'bg-[#10b981] text-[#0b1320] shadow-lg shadow-[#10b981]/30 ring-2 ring-[#10b981]/50 hover:bg-[#34d399]'
                   : 'bg-surface2 border border-line text-mute opacity-55 cursor-not-allowed'

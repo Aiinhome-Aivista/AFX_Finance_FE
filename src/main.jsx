@@ -6,6 +6,8 @@ import { AuthProvider } from './context/AuthContext.jsx'
 import { ThemeProvider } from './context/ThemeContext.jsx'
 import { ToastProvider } from './context/ToastContext.jsx'
 import { WorkflowProvider } from './context/WorkflowContext.jsx'
+// [GENIE | 2026-12-08 17:10 IST] app-wide context-aware assistant (tracks page + user actions)
+import { GenieProvider } from './genie/GenieProvider.jsx'
 import './index.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
@@ -15,7 +17,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <ToastProvider>
           <AuthProvider>
             <WorkflowProvider>
-              <App />
+              <GenieProvider>
+                <App />
+              </GenieProvider>
             </WorkflowProvider>
           </AuthProvider>
         </ToastProvider>
