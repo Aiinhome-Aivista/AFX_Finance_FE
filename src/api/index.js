@@ -6,7 +6,11 @@ export const auth = {
   register: (b) => http.post('/auth/register', b).then(d),
   login: (b) => http.post('/auth/login', b).then(d),
   logout: () => http.post('/auth/logout').then(d),
+  saveCompanyProfile: (body) => http.post('/auth/company-profile', body).then(d),
   me: () => http.get('/auth/me').then(d),
+  searchCompanies: (q) => http.get('/company-search', { params: { q } }).then(d),
+  // reads the company's official filings/website; slow (it fetches and reads documents), so a long timeout
+  companyBaseline: (name, website, signal) => http.get('/company-baseline', { params: { name, ...(website ? { website } : {}) }, timeout: 90000, signal }).then(d),
 }
 export const apps = {
   list: () => http.get('/apps').then(d),
@@ -126,6 +130,9 @@ export const files = {
 }
 export const analyst = {
   chat: (wf, question, history) => http.post(`/published/${wf}/chat`, { question, history }, { timeout: 3 * 60 * 1000 }).then(d),
+  benchmarks: (wf, refresh) => http.get(`/published/${wf}/benchmarks`, { params: refresh ? { refresh: 1 } : {}, timeout: 150000 }).then(d),
+  kpis: (wf, refresh) => http.get(`/published/${wf}/kpis`, { params: refresh ? { refresh: 1 } : {}, timeout: 5 * 60 * 1000 }).then(d),
+  businessValue: (wf) => http.get(`/published/${wf}/business-value`).then(d),
   dashboard: (wf, refresh) => http.get(`/published/${wf}/dashboard`, { params: refresh ? { refresh: 1 } : {}, timeout: 5 * 60 * 1000 }).then(d),
 }
 export const evaluation = {

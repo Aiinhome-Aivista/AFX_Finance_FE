@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { Spinner, Loading } from '../common/States'
 import ConfirmDialog from '../common/ConfirmDialog'
+import useWorkspaceAccess from '../../lib/useWorkspaceAccess'
 import { chat, graphs } from '../../api'
 
 // [MODEL-EVAL | 2026-11-28 12:05 IST] Model Eval runs inside this chatbox (no separate window): the backend evaluates
@@ -139,6 +140,7 @@ export default function ChatPanel({
   const end = useRef(null)
 
   const isEffectivelyLocked = locked && !unlockedLocally
+  const { readOnly } = useWorkspaceAccess() // published by someone else: explore only
 
   useEffect(() => {
     if (!locked) {
@@ -535,7 +537,7 @@ export default function ChatPanel({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || readOnly}
                   onClick={() => handleDecision('continue')}
                   className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:text-brand transition cursor-pointer disabled:opacity-50"
                 >
@@ -543,7 +545,7 @@ export default function ChatPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || readOnly}
                   onClick={() => handleDecision('proceed')}
                   className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand/90 transition cursor-pointer shadow-2xs disabled:opacity-50"
                 >
@@ -608,6 +610,11 @@ export default function ChatPanel({
           </div>
 
           {/* Input Form */}
+          {readOnly ? (
+            <p data-testid="chat-readonly" className="rounded-xl border border-line bg-surface2/50 px-3 py-2.5 text-xs text-muted">
+              This workspace is published and read-only. You can read the conversation, but new messages are turned off.
+            </p>
+          ) : (
           <form onSubmit={send} className="relative flex items-stretch gap-2">
             <textarea
               className="input min-h-[46px] max-h-32 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-xs sm:text-[13px] text-ink placeholder:text-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand shadow-2xs"
@@ -641,6 +648,7 @@ export default function ChatPanel({
               <Send size={15} />
             </button>
           </form>
+          )}
         </div>
       </div>
 

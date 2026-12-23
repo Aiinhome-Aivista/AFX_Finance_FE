@@ -8,6 +8,8 @@ import AnalystSidebar from '../components/analyst/AnalystSidebar'
 import CommandCenterView from '../components/analyst/CommandCenterView'
 import ReceivablesView from '../components/analyst/ReceivablesView'
 import AssumptionsView from '../components/analyst/AssumptionsView'
+import LiveKpis from '../components/analyst/LiveKpis'
+import BusinessValueSimulation from '../components/analyst/BusinessValueSimulation'
 import { analyst } from '../api'
 import { useAuth } from '../context/AuthContext'
 import useAsync from '../components/common/useAsync'
@@ -109,7 +111,7 @@ export default function AnalystDashboard() {
   const { isAnalyst } = useAuth()
   const q = useAsync(() => (wf ? analyst.dashboard(wf) : Promise.resolve(null)), [wf])
   const [refreshing, setRefreshing] = useState(false)
-  const [activeTab, setActiveTab] = useState('command_center')
+  const [activeTab, setActiveTab] = useState('live_kpis')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true)
 
   const apiData = q.data
@@ -170,6 +172,10 @@ export default function AnalystDashboard() {
                   ? 'Command center'
                   : activeTab === 'receivables'
                   ? 'Receivables'
+                  : activeTab === 'live_kpis'
+                  ? 'Live data KPIs'
+                  : activeTab === 'business_value'
+                  ? 'Business Value Simulation'
                   : 'Assumptions'}
               </span>
             </div>
@@ -178,6 +184,7 @@ export default function AnalystDashboard() {
               <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Scenario saved
               </span>
+              {/* Hidden for now (kept for future use):
               <button
                 type="button"
                 onClick={() => setActiveTab('assumptions')}
@@ -185,21 +192,29 @@ export default function AnalystDashboard() {
               >
                 <SlidersHorizontal size={13} /> Assumptions <ArrowUpRight size={13} />
               </button>
+              */}
             </div>
           </div>
 
           {/* Tab 1: Command Center Main View (Matching Working Capital Command Center Design) */}
+          {/* Hidden for now (kept for future use):
           {activeTab === 'command_center' && (
             <CommandCenterView onNavigateTab={(tab) => setActiveTab(tab)} />
           )}
+          */}
 
           {/* Tab 2: Receivables View */}
-          {activeTab === 'receivables' && <ReceivablesView />}
+          {/* Hidden for now: {activeTab === 'receivables' && <ReceivablesView />} */}
+
+          {activeTab === 'live_kpis' && <LiveKpis wf={wf} />}
 
           {/* Tab 3: Planning Assumptions View */}
           {activeTab === 'assumptions' && <AssumptionsView />}
 
-          {/* Tab 4: Digital Twin View */}
+          {/* Tab 4: Business Value Simulation (what-if over the saved company / client baseline) */}
+          {/* Hidden for now: {activeTab === 'business_value' && <BusinessValueSimulation wf={wf} readOnlyDrivers={isAnalyst} />} */}
+
+          {/* Digital Twin View */}
           {activeTab === 'digital_twin' && (
             <div className="h-full flex-1 flex flex-col items-center justify-center border border-line/60 rounded-2xl bg-surface p-8 text-center shadow-xs">
               <div className="h-14 w-14 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mb-3 border border-emerald-500/20">

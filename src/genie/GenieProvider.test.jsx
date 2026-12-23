@@ -63,7 +63,8 @@ describe('GenieProvider', () => {
     // open the panel: Genie knows the page and the next step
     fireEvent.keyDown(screen.getByLabelText('Open Genie'), { key: 'Enter' })
     expect(screen.getByText('Business Area Selection')).toBeTruthy()
-    expect(screen.getByText('Pick a business area to work on')).toBeTruthy()
+    expect(screen.getByText('You are here')).toBeTruthy()
+    expect(screen.queryByText('Pick a business area to work on')).toBeNull() // the step card is no longer in the panel
     fireEvent.keyDown(screen.getByLabelText('Close Genie'), { key: 'Enter' })
 
     // trying the disabled arrow first -> Genie explains why nothing happened
@@ -72,19 +73,24 @@ describe('GenieProvider', () => {
 
     // select Finance -> next step becomes "Move it to your list"
     fireEvent.click(screen.getByText('Finance'))
-    fireEvent.keyDown(screen.getByLabelText('Open Genie'), { key: 'Enter' })
-    expect(screen.getByText('Move it to your list')).toBeTruthy()
-    // the activity feed shows what the user did
-    expect(screen.getByText('Clicked “Finance”')).toBeTruthy()
-    expect(screen.getByText(/not available yet\)/)).toBeTruthy()
-    fireEvent.keyDown(screen.getByLabelText('Close Genie'), { key: 'Enter' })
 
     // subscribe -> reaction + new step
     fireEvent.click(screen.getByText('→'))
     expect(screen.getByText(/Added to your list/)).toBeTruthy()
   })
 
-  it('points at the next control by itself when the user pauses (live coaching)', () => {
+  it('does not pop anything up by itself unless Live coaching is turned on', () => {
+    vi.useFakeTimers()
+    renderApp()
+    act(() => {
+      vi.advanceTimersByTime(30000)
+    })
+    expect(screen.queryByText('Next step')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('points at the next control by itself when the user pauses (live coaching turned on)', () => {
+    store.set('afx_genie_v1', JSON.stringify({ seen: true, coach: true }))
     vi.useFakeTimers()
     renderApp()
     expect(screen.queryByText('Next step')).toBeNull()

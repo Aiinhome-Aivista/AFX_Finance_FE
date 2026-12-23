@@ -69,3 +69,21 @@ describe('acknowledge reacts to what the user just did', () => {
     expect(acknowledge({ type: 'click', target: undefined, label: 'Zoom in' }, { step })).toBeNull()
   })
 })
+
+describe('Genie enforces the Company Profile completion guard', () => {
+  const page = { id: 'workspace-selection' }
+  it('points an architect with an incomplete profile to the Company Profile, with a link action', () => {
+    const g = computeGuidance({ page, role: 'data_architect', pageState: { profileComplete: false, myCount: 2 } })
+    expect(g.step.id).toBe('ws-profile')
+    expect(g.step.text).toMatch(/complete your Company Profile before creating a new workspace/)
+    expect(g.step.actions[0]).toMatchObject({ label: 'Go to Company Profile →', action: 'goToProfile' })
+  })
+  it('does not nag analysts or complete profiles', () => {
+    expect(computeGuidance({ page, role: 'data_analyst', pageState: { profileComplete: false } }).step.id).not.toBe('ws-profile')
+    expect(computeGuidance({ page, role: 'data_architect', pageState: { profileComplete: true, myCount: 1 } }).step.id).not.toBe('ws-profile')
+  })
+  it('replies with the redirect message when a create request is blocked', () => {
+    expect(acknowledge({ type: 'blocked' }).text).toBe(
+      'You need to complete your Company Profile before creating a new workspace. Redirecting you to your Company Profile now...')
+  })
+})

@@ -1,3 +1,4 @@
+import { useScopeSync } from '../lib/workspaceScope'
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -22,6 +23,7 @@ import TwinDataConnectors from '../components/graph/TwinDataConnectors'
 import { Loading, ErrorState } from '../components/common/States'
 import SaveAsModal from '../components/common/SaveAsModal'
 import DomainJourneyTracker from '../components/common/DomainJourneyTracker'
+import KpiImpactPanel from '../components/analyst/KpiImpactPanel'
 import useAsync from '../components/common/useAsync'
 import { domains, files as filesApi, graphs } from '../api'
 import { annotateMissingGapNodes } from '../lib/businessImpact'
@@ -35,6 +37,7 @@ export default function DigitalTwinExplorer() {
   const location = useLocation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  useScopeSync(slug)
   const wfParam = searchParams.get('wf')
   const { isAnalyst } = useAuth()
   const toast = useToast()
@@ -266,10 +269,10 @@ export default function DigitalTwinExplorer() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `digital_twin_${cleanSlug}_kg.json`
+    a.download = `knowledge_graph_${cleanSlug}.json`
     a.click()
     URL.revokeObjectURL(url)
-    toast.success('Digital Twin schema exported!')
+    toast.success('Knowledge Graph schema exported!')
   }
 
   const [saveAsOpen, setSaveAsOpen] = useState(false)
@@ -391,9 +394,9 @@ export default function DigitalTwinExplorer() {
       }).catch((err) => console.warn('Backend custom model save warning:', err))
 
       if (mode === 'overwrite') {
-        toast.success(`Digital Twin "${modelName}" finalized & updated! Workspace database ready.`)
+        toast.success(`Knowledge Graph "${modelName}" finalized & updated! Workspace database ready.`)
       } else {
-        toast.success(`Digital Twin "${modelName}" finalized & saved! Dedicated workspace database initialized.`)
+        toast.success(`Knowledge Graph "${modelName}" finalized & saved! Dedicated workspace database initialized.`)
       }
       setSaveAsOpen(false)
 
@@ -405,14 +408,14 @@ export default function DigitalTwinExplorer() {
         }
       }, 350)
     } catch (e) {
-      toast.error('Failed to save digital twin: ' + e.message)
+      toast.error('Failed to save knowledge graph: ' + e.message)
     }
   }
 
   if (wf.loading && !wf.data) {
     return (
       <Layout wide hideNext>
-        <Loading label="Loading Enterprise Digital Twin..." />
+        <Loading label="Loading Enterprise Knowledge Graph..." />
       </Layout>
     )
   }
@@ -441,7 +444,7 @@ export default function DigitalTwinExplorer() {
 
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
-                <span>Digital Twin Console</span>
+                <span>Knowledge Graph Console</span>
                 {/* <span className="text-[#10b981]">·</span>
                 <span className="text-slate-600 dark:text-slate-300 font-semibold text-lg">
                   {domainName}
@@ -471,7 +474,7 @@ export default function DigitalTwinExplorer() {
                 : 'btn-ghost border-[#10b981] text-[#10b981] hover:bg-[#10b981]/10'
                 }`}
               title={isFinalized
-                ? "Digital Twin is finalized & saved"
+                ? "Knowledge Graph is finalized & saved"
                 : "Finalize & Save this model to create a dedicated workspace database and unlock telemetry upload"
               }
             >
@@ -538,7 +541,7 @@ export default function DigitalTwinExplorer() {
                 <Workflow size={16} />
               </div>
               <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-                <span>Digital Twin — {domainName} Process Model</span>
+                <span>Knowledge Graph — {domainName} Process Model</span>
                 {isTabLoading && (
                   <span className="inline-flex items-center gap-1.5 text-xs text-brand font-medium">
                     <Loader2 size={13} className="animate-spin" />
@@ -582,7 +585,7 @@ export default function DigitalTwinExplorer() {
                   </div>
                   <div className="text-center space-y-0.5">
                     <div className="text-xs font-bold text-ink">
-                      Loading {workedDomains.find((w) => w.domain_slug === (switchingToSlug || cleanSlug))?.domain_name || domainName} Digital Twin...
+                      Loading {workedDomains.find((w) => w.domain_slug === (switchingToSlug || cleanSlug))?.domain_name || domainName} Knowledge Graph...
                     </div>
                     <div className="text-[11px] text-muted">
                       Updating process steps and swimlane topology
@@ -601,6 +604,9 @@ export default function DigitalTwinExplorer() {
             />
           </div>
         </section>
+
+        {/* KPI what-if from the Live data KPIs page (only when the user has edited a value) */}
+        <KpiImpactPanel wf={wfParam || sessionStorage.getItem(`afx_active_wf_${cleanSlug}`)} />
 
         {/* Live Data & Telemetry Connectors (API, Upload CSV, Snowflake) */}
         <TwinDataConnectors

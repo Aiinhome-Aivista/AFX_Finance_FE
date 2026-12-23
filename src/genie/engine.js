@@ -19,7 +19,7 @@ export const PAGES = {
   'finance-landing': 'Template',
   domain: 'Business & Data Input',
   review: 'Review',
-  twin: 'Digital Twin',
+  twin: 'Knowledge Graph',
   'analyst-dashboard': 'Dashboard',
   fmcg: 'FMCG Workspace',
   other: 'AgentForgeX',
@@ -53,7 +53,7 @@ const ARCHITECT_JOURNEY = [
   { id: 'business', label: 'Business', pages: ['domain:business'] },
   { id: 'data', label: 'Data', pages: ['domain:upload', 'domain:gap'] },
   { id: 'review', label: 'Review', pages: ['review'] },
-  { id: 'twin', label: 'Twin', pages: ['twin'] },
+  { id: 'twin', label: 'Graph', pages: ['twin'] },
 ]
 const ANALYST_JOURNEY = [
   { id: 'area', label: 'Area', pages: ['model-selection'] },
@@ -99,7 +99,7 @@ function workspaceSelection(s = {}, role) {
   const tips = [
     { q: 'What is a workspace?', a: 'Your own copy of a model, where your changes are saved. You can have several.', target: 'my-models' },
     { q: 'What is “Published”?', a: 'A finished model that analysts can use. Publish a model with the arrow after you’ve finished it.', target: 'published-models' },
-    { q: 'How do I start fresh?', a: 'Click “New Workspace” and give it a name.', target: 'new-workspace' },
+    { q: 'How do I start fresh?', a: s.profileComplete === false ? 'First complete your Company Profile, then click “New Workspace” and give it a name.' : 'Click “New Workspace” and give it a name.', target: 'new-workspace' },
   ]
   const tour = [
     { target: 'new-workspace', title: 'Start something new', text: 'Create a fresh workspace here.' },
@@ -108,16 +108,19 @@ function workspaceSelection(s = {}, role) {
     { target: 'go-button', title: 'Open', text: 'Click Go to open the chosen model.' },
   ]
   let step
-  if (s.newModalOpen) {
+  if (role !== 'data_analyst' && s.profileComplete === false && !s.newModalOpen) {
+    // Completion guard: no new workspace until the user's own Company Profile is complete (name, nickname, 15 drivers > 0).
+    step = { id: 'ws-profile', title: 'Complete your Company Profile first', text: 'You need to complete your Company Profile before creating a new workspace.', actions: [{ label: 'Go to Company Profile →', action: 'goToProfile', primary: true }, { label: 'Create a workspace', action: 'createWorkspace' }] }
+  } else if (s.newModalOpen) {
     step = { id: 'ws-name', title: 'Name your workspace', text: 'Type a short name (for example “FY27 Planning”), then click “Create Workspace”.', target: 'new-workspace-name', actions: [{ label: 'Show me', target: 'new-workspace-name', primary: true }] }
   } else if (s.selected) {
     step = { id: 'ws-go', title: 'Click Go', text: `You picked “${s.selected}”. Click Go to open it.`, target: 'go-button', actions: [{ label: 'Show me', target: 'go-button', primary: true }] }
   } else if (role === 'data_analyst') {
     step = { id: 'ws-analyst', title: 'Pick a published workspace', text: 'Click a workspace under “Published Workspaces”, then click Go.', target: 'published-models', actions: [{ label: 'Show me', target: 'published-models', primary: true }] }
   } else if (!s.myCount && !s.publishedCount) {
-    step = { id: 'ws-new', title: 'Create your first workspace', text: 'Click “New Workspace” to start building your own model.', target: 'new-workspace', actions: [{ label: 'Show me', target: 'new-workspace', primary: true }] }
+    step = { id: 'ws-new', title: 'Create your first workspace', text: 'Click “New Workspace” to start building your own model.', target: 'new-workspace', actions: [{ label: 'Show me', target: 'new-workspace', primary: true }, { label: 'Create a workspace', action: 'createWorkspace' }] }
   } else {
-    step = { id: 'ws-pick', title: 'Open a model or start a new one', text: 'Click one of your models to continue where you left off, or click “New Workspace”.', target: 'my-models', actions: [{ label: 'Show my workspaces', target: 'my-models', primary: true }, { label: 'New Workspace', target: 'new-workspace' }] }
+    step = { id: 'ws-pick', title: 'Open a model or start a new one', text: 'Click one of your models to continue where you left off, or click “New Workspace”.', target: 'my-models', actions: [{ label: 'Show my workspaces', target: 'my-models', primary: true }, { label: 'Create a workspace', action: 'createWorkspace' }] }
   }
   return { step, tips, tour }
 }
@@ -147,7 +150,7 @@ function review() {
     tour: [
       { target: 'stepper', title: 'Your progress', text: 'You’re on Review.' },
       { target: 'edit-model', title: 'Go back and edit', text: 'Return to Business Input if anything needs changing.' },
-      { target: 'next-button', title: 'Finish', text: 'Continue to create your digital twin.' },
+      { target: 'next-button', title: 'Finish', text: 'Continue to finalize your knowledge graph.' },
     ],
   }
 }
@@ -156,8 +159,8 @@ function twin(role) {
   return {
     step: role === 'data_analyst'
       ? { id: 'tw-analyst', title: 'Explore the insights', text: 'Switch between the tabs to see each area, and click items to see their numbers and connections.', target: 'twin-tabs', actions: [{ label: 'Show me the tabs', target: 'twin-tabs', primary: true }] }
-      : { id: 'tw-explore', title: 'Your digital twin is ready', text: 'Explore each area using the tabs. Click any item to see how it works with live data.', target: 'twin-tabs', actions: [{ label: 'Show me the tabs', target: 'twin-tabs', primary: true }] },
-    tips: [{ q: 'What is a digital twin?', a: 'A live copy of your business process, built from your model and your data.' }],
+      : { id: 'tw-explore', title: 'Your knowledge graph is ready', text: 'Explore each area using the tabs. Click any item to see how it works with live data.', target: 'twin-tabs', actions: [{ label: 'Show me the tabs', target: 'twin-tabs', primary: true }] },
+    tips: [{ q: 'What is a knowledge graph?', a: 'A connected map of your business process, built from your model and your data.' }],
     tour: [{ target: 'twin-tabs', title: 'Areas', text: 'Switch between business areas here.' }],
   }
 }
@@ -202,6 +205,8 @@ export function acknowledge(event, ctx = {}) {
     return { tone: 'warn', text: `That isn’t available yet. ${step ? `First: ${step.title.toLowerCase()}.` : ''}`.trim(), point: step?.target }
   }
   switch (event.type) {
+    case 'blocked':
+      return { tone: 'warn', text: 'You need to complete your Company Profile before creating a new workspace. Redirecting you to your Company Profile now...' }
     case 'navigate':
       return { tone: 'info', text: `You’re now on ${PAGES[ctx.page?.id] || 'a new page'}. ${step ? `Next: ${step.title}.` : ''}`.trim() }
     case 'submit':

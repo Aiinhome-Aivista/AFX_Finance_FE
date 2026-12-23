@@ -13,7 +13,7 @@ const STAGES = [
   { id: 'business', label: 'Business Input' },
   { id: 'data', label: 'Data Input' },
   { id: 'review', label: 'Review' },
-  { id: 'twin', label: 'Digital Twin' },
+  { id: 'twin', label: 'Knowledge Graph' },
 ]
 
 /** Latest Model Eval result, only if it belongs to the user's most recent message. */

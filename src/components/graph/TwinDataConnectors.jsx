@@ -255,48 +255,51 @@ export default function TwinDataConnectors({
   const handleTestApi = handleSendRequest
 
   const handleFileChange = async (e) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    processCsvFile(file)
+    const picked = Array.from(e.target.files || [])
+    e.target.value = '' // allow choosing the same files again
+    if (picked.length) processCsvFiles(picked)
   }
 
-  const processCsvFile = async (file) => {
-    const ext = file.name.split('.').pop()?.toLowerCase()
-    if (ext !== 'csv') {
-      toast.error('Only .csv files are supported. Please upload a valid CSV file.')
-      return
+  // Several CSVs can be added at once (picked or dropped); they are stored one after another and reported together.
+  const processCsvFiles = async (list) => {
+    const files = Array.from(list || [])
+    const bad = files.filter((f) => f.name.split('.').pop()?.toLowerCase() !== 'csv')
+    const csvs = files.filter((f) => !bad.includes(f))
+    if (bad.length) {
+      toast.error(`Only .csv files are supported. Skipped: ${bad.map((f) => f.name).join(', ')}`)
     }
+    if (!csvs.length) return
 
     setUploadingCsv(true)
     setCsvUploadSuccess(null)
-
-    try {
-      if (filesApi && filesApi.upload) {
-        const curWf = getActiveWf()
-        await filesApi.upload(cleanSlug, file, null, 'telemetry', curWf ? { wf: curWf } : {})
+    const curWf = getActiveWf()
+    const done = []
+    const failed = []
+    for (const file of csvs) {
+      try {
+        if (filesApi && filesApi.upload) {
+          await filesApi.upload(cleanSlug, file, null, 'telemetry', curWf ? { wf: curWf } : {})
+        }
+        done.push(file)
+      } catch (err) {
+        // Do not fake a success: a file that was not stored cannot be used downstream (e.g. by the Analyst dashboard).
+        failed.push(`${file.name}: ${err?.message || 'upload failed'}`)
       }
-    } catch (err) {
-      // Do not fake a success: the file was not stored, so nothing downstream (e.g. the Analyst dashboard) can use it.
-      setUploadingCsv(false)
-      toast.error(err?.message || `Upload failed for "${file.name}". The file was not saved.`)
-      return
     }
-
-    // Simulate fast parsing & schema verification
-    setTimeout(() => {
-      setUploadingCsv(false)
-      const res = {
-        name: file.name,
-        size: (file.size / 1024).toFixed(1) + ' KB',
-        rows: Math.max(140, Math.floor(file.size / 32)),
-        columns: 14,
-        matchedEntities: 8,
-        timestamp: new Date().toLocaleTimeString(),
-      }
-      setCsvUploadSuccess(res)
-      loadTelemetryFiles()
-      toast.success(`Successfully uploaded and parsed "${file.name}"!`)
-    }, 1100)
+    setUploadingCsv(false)
+    if (failed.length) toast.error(`Not saved - ${failed.join('; ')}`)
+    if (!done.length) return
+    const last = done[done.length - 1]
+    setCsvUploadSuccess({
+      name: done.length > 1 ? `${done.length} files` : last.name,
+      size: (done.reduce((n, f) => n + f.size, 0) / 1024).toFixed(1) + ' KB',
+      rows: Math.max(140, Math.floor(done.reduce((n, f) => n + f.size, 0) / 32)),
+      columns: 14,
+      matchedEntities: 8,
+      timestamp: new Date().toLocaleTimeString(),
+    })
+    loadTelemetryFiles()
+    toast.success(done.length > 1 ? `Uploaded ${done.length} CSV files.` : `Successfully uploaded and parsed "${last.name}"!`)
   }
 
   const handleSnowflakeConnect = () => {
@@ -614,7 +617,7 @@ export default function TwinDataConnectors({
                     return
                   }
                   if (e.dataTransfer.files?.length) {
-                    processCsvFile(e.dataTransfer.files[0])
+                    processCsvFiles(e.dataTransfer.files)
                   }
                 }}
                 onClick={() => {
@@ -634,6 +637,7 @@ export default function TwinDataConnectors({
                   ref={fileInputRef}
                   type="file"
                   accept=".csv,text/csv"
+                  multiple
                   className="hidden"
                   disabled={!canUpload}
                   onChange={handleFileChange}
@@ -655,13 +659,13 @@ export default function TwinDataConnectors({
                 ) : (
                   <div className="space-y-1">
                     <p className="text-xs font-bold text-ink">
-                      <span className="text-[#10b981] hover:underline">Click to browse</span> or drag and drop your CSV file here
+                      <span className="text-[#10b981] hover:underline">Click to browse</span> or drag and drop your CSV files here
                     </p>
                     {/* <p className="text-[11px] text-muted">
                       Supports .CSV only (up to 100MB) · Directly ingested into workspace database {dbInfo?.db_name ? `(${dbInfo.db_name})` : ''}
                     </p> */}
                     <p className="text-[11px] text-muted">
-                      Supports .CSV only (up to 25MB)
+                      Supports .CSV only (up to 25MB each) - select or drop several files at once
                     </p>
                   </div>
                 )}

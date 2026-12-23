@@ -14,19 +14,13 @@
  *     after a pause, nudges again if the user seems stuck, and points at the right control when the user tries
  *     something that isn't available yet.
  *   - REACTIONS: short bubble confirming what just happened ("Added to your list! Now click it on the right").
- *   - PANEL: progress, next step with "Show me" / "Do it" buttons, recent activity, tour, common questions.
+ *   - PANEL: header, "You are here" progress tracker and the Live coaching toggle. Closed until the launcher is clicked.
  *   - SPOTLIGHT / TOUR: dims the page and walks through the key controls step by step.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Activity,
   Check,
-  ChevronDown,
-  ChevronRight,
-  Lightbulb,
-  Map as MapIcon,
-  MousePointerClick,
   Radar,
   X,
 } from 'lucide-react'
@@ -236,15 +230,13 @@ const ago = (t) => {
 /* --------------------------------------------------------------------------------- Genie */
 export default function GenieGuide({ guide, pageKey, onAction, ack, activity = [], describeActivity, getIdleMs, isTyping, title = 'Genie' }) {
   const prefs = useRef(loadPrefs())
-  const [open, setOpen] = useState(() => !prefs.current.seen)
-  const [coachOn, setCoachOn] = useState(prefs.current.coach !== false)
+  const [open, setOpen] = useState(false) // closed on login and first load; opens only when the user clicks the launcher
+  const [coachOn, setCoachOn] = useState(prefs.current.coach === true) // off until the user turns Live coaching on, so nothing pops up by itself
   const [offset, setOffset] = useState(prefs.current.offset || { right: 20, bottom: 20 })
   const [spot, setSpot] = useState(null)
   const [coach, setCoach] = useState(null)
   const [bubble, setBubble] = useState(null)
   const [unseen, setUnseen] = useState(false)
-  const [openTip, setOpenTip] = useState(null)
-  const [showAllActivity, setShowAllActivity] = useState(false)
   const drag = useRef(null)
   const coachState = useRef({ stepId: null, since: Date.now(), shows: 0, dismissed: new Set() })
   const coachRef = useRef(null)
@@ -351,12 +343,6 @@ export default function GenieGuide({ guide, pageKey, onAction, ack, activity = [
     }
   }
 
-  const startTour = () => {
-    const tour = guide?.tour || []
-    if (!tour.length) return
-    setOpen(false)
-    setSpot({ key: Date.now(), tour: true, index: 0, total: tour.length, ...tour[0] })
-  }
   const moveTour = (d) =>
     setSpot((s) => {
       const tour = guide?.tour || []
@@ -402,7 +388,6 @@ export default function GenieGuide({ guide, pageKey, onAction, ack, activity = [
   const floatPos = nearTop ? { ...side, top: vh - offset.bottom + 8 } : { ...side, bottom: offset.bottom + 92 }
   // [GENIE | 2026-12-08 17:50 IST] the character's mood follows what Genie is doing
   const launcherMood = open ? 'happy' : bubble || coach || unseen ? 'talk' : 'idle'
-  const recent = showAllActivity ? activity.slice(0, 12) : activity.slice(0, 4)
 
   return (
     <div data-genie-ui>
@@ -473,33 +458,6 @@ export default function GenieGuide({ guide, pageKey, onAction, ack, activity = [
               </ol>
             </div>
 
-            {/* Next step */}
-            {step && (
-              <div className="rounded-xl border border-brand/30 bg-brand/5 p-3">
-                <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-brand">
-                  <MousePointerClick size={12} /> What to do now
-                </p>
-                <p className="mt-1 text-[13px] font-bold text-ink">{step.title}</p>
-                <p className="mt-1 text-xs leading-relaxed text-ink/85">{step.text}</p>
-                {step.actions?.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {step.actions.map((a) => (
-                      <button key={a.label} type="button" className={`${a.primary ? 'btn-primary' : 'btn-ghost'} btn-sm text-[11px] px-2.5 py-1`} onClick={() => runAction(a)}>
-                        {a.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {guide.hint && (
-              <p className="flex gap-1.5 rounded-lg border border-line bg-surface2/50 p-2 text-[11px] leading-relaxed text-ink/85">
-                <Lightbulb size={13} className="mt-0.5 shrink-0 text-amber-500" />
-                {guide.hint}
-              </p>
-            )}
-
             {/* Live coaching toggle */}
             <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-line px-3 py-2">
               <span className="min-w-0">
@@ -516,70 +474,6 @@ export default function GenieGuide({ guide, pageKey, onAction, ack, activity = [
                 }}
               />
             </label>
-
-            {/* Recent activity */}
-            {activity.length > 0 && (
-              <div>
-                <p className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">
-                  <Activity size={11} /> What you’ve done
-                </p>
-                <ul className="space-y-1">
-                  {recent.map((a) => (
-                    <li key={a.t} className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className={`truncate ${a.disabled ? 'text-amber-600 dark:text-amber-400' : 'text-ink/85'}`}>{describeActivity?.(a)}</span>
-                      <span className="shrink-0 text-[10px] text-muted">{ago(a.t)}</span>
-                    </li>
-                  ))}
-                </ul>
-                {activity.length > 4 && (
-                  <button type="button" className="mt-1 text-[10.5px] font-semibold text-brand hover:underline cursor-pointer" onClick={() => setShowAllActivity((v) => !v)}>
-                    {showAllActivity ? 'Show less' : 'Show more'}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {guide.tour?.length > 0 && (
-              <button type="button" onClick={startTour} className="flex w-full items-center justify-between rounded-xl border border-line bg-surface px-3 py-2 text-left hover:bg-surface2 cursor-pointer">
-                <span className="flex items-center gap-2 text-xs font-semibold text-ink">
-                  <MapIcon size={14} className="text-brand" /> Take a quick tour of this page
-                </span>
-                <span className="text-[10px] text-muted">{guide.tour.length} steps</span>
-              </button>
-            )}
-
-            {guide.tips?.length > 0 && (
-              <div>
-                <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-muted">Common questions</p>
-                <ul className="divide-y divide-line/60 rounded-xl border border-line">
-                  {guide.tips.map((t, i) => (
-                    <li key={t.q}>
-                      <button type="button" className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-ink hover:bg-surface2/60 cursor-pointer" onClick={() => setOpenTip(openTip === i ? null : i)} aria-expanded={openTip === i}>
-                        {t.q}
-                        {openTip === i ? <ChevronDown size={13} className="text-muted" /> : <ChevronRight size={13} className="text-muted" />}
-                      </button>
-                      {openTip === i && (
-                        <div className="px-3 pb-2.5">
-                          <p className="text-[11.5px] leading-relaxed text-ink/80">{t.a}</p>
-                          {t.target && (
-                            <button
-                              type="button"
-                              className="mt-1.5 text-[11px] font-semibold text-brand hover:underline cursor-pointer"
-                              onClick={() => {
-                                setOpen(false)
-                                showMe(t.target, t.a, t.q)
-                              }}
-                            >
-                              Show me →
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
         </div>
       )}

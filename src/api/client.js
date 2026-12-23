@@ -26,7 +26,7 @@ export const userStore = {
   clear: () => localStorage.removeItem(USER_KEY),
 }
 
-const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+export const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
 const http = axios.create({ baseURL: (apiBase ? apiBase : '') + '/api', timeout: 60000 })
 
 http.interceptors.request.use((cfg) => {
@@ -62,6 +62,9 @@ http.interceptors.request.use((cfg) => {
         model = null
       }
 
+      // "All Models" scope (Template step -> Next): the chat works on the whole Finance Knowledge Graph
+      if (sp.get('scope') === 'all') cfg.headers['X-Finance-Scope'] = 'all'
+
       if (wf && !cfg.headers['X-Workflow-Id']) {
         cfg.headers['X-Workflow-Id'] = wf
       }
@@ -77,8 +80,21 @@ http.interceptors.request.use((cfg) => {
 let onUnauthorized = () => {}
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn }
 
+// Anything that changes the workspace (an answer, an upload, a review decision ...) refreshes the journey card and its log.
+let journeyTimer = null
+const notifyJourney = () => {
+  if (typeof window === 'undefined') return
+  clearTimeout(journeyTimer)
+  journeyTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('afx_journey_refresh')), 500)
+}
+
 http.interceptors.response.use(
-  (r) => r,
+  (r) => {
+    const method = String(r.config?.method || 'get').toLowerCase()
+    const url = String(r.config?.url || '')
+    if (method !== 'get' && !/\/(auth|workspace\/journey|review-impact|company-baseline|search)/.test(url)) notifyJourney()
+    return r
+  },
   (err) => {
     const status = err.response?.status
     const e = err.response?.data?.error

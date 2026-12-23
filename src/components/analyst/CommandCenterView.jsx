@@ -249,6 +249,7 @@ export default function CommandCenterView({ onNavigateTab }) {
         <div className="lg:col-span-7 card p-5 border border-line/70 bg-surface shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between gap-3 border-b border-line/50 pb-2 mb-3">
             <h3 className="text-sm font-bold text-ink">Recurring value bridge</h3>
+            {/* Hidden for now (kept to restore later):
             <button
               type="button"
               onClick={() => onNavigateTab && onNavigateTab('assumptions')}
@@ -256,6 +257,7 @@ export default function CommandCenterView({ onNavigateTab }) {
             >
               Edit assumptions <ArrowUpRight size={12} />
             </button>
+            */}
           </div>
 
           <div className="grid grid-cols-3 gap-3 py-3">
@@ -310,6 +312,7 @@ export default function CommandCenterView({ onNavigateTab }) {
       <div className="card p-5 border border-line/70 bg-surface shadow-xs">
         <div className="flex items-center justify-between gap-3 border-b border-line/50 pb-2 mb-3">
           <h3 className="text-sm font-bold text-ink">Command the receivables queue</h3>
+          {/* Hidden for now (kept to restore later):
           <button
             type="button"
             onClick={() => onNavigateTab && onNavigateTab('receivables')}
@@ -317,6 +320,7 @@ export default function CommandCenterView({ onNavigateTab }) {
           >
             Open receivables <ArrowUpRight size={12} />
           </button>
+          */}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">

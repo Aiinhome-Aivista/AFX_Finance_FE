@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef } from 'react'
-import { computeDynamicLayout, computeLayout, DOMMETA, FLOWS, ORDER } from '../../lib/ontologyData'
+import { computeDynamicLayout, computeLayout, DOMMETA, FLOWS, ORDER, applyClusterOffsets } from '../../lib/ontologyData'
 import { useTheme } from '../../context/ThemeContext'
-import { Maximize2, Minimize2, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { Layers, Maximize2, Minimize2, RotateCcw, Search, X, ZoomIn, ZoomOut } from 'lucide-react'
 
 /**
  * High-performance, pixel-perfect SVG visualizer for the Finance Ontology Graph.
@@ -34,6 +34,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     domainLabelPosition = 'default', // 'default' | 'outside'
     onDomainClick = null,
     onBackgroundClick = null,
+    onSelectFlow = null, // (flowIndex) => void ; enables the "Cycles" section of the search box
   },
   ref
 ) {
@@ -51,7 +52,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
   const animFrameRef = useRef(null)
 
   // Layout computations (dynamic when propNodes provided, otherwise canonical layout)
-  const layout = useMemo(() => {
+  const baseLayout = useMemo(() => {
     if (propNodes && propNodes.length > 0) {
       // Filter out any telemetry / uploaded file nodes so raw files never appear as graph entities
       const cleanNodes = propNodes.filter((n) => {
@@ -82,6 +83,12 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     }
     return computeLayout()
   }, [propNodes, propEdges, activeDomain, propDomainMeta])
+  // Clusters can be dragged: offsets are kept per cluster key and laid over the computed layout
+  const [offsets, setOffsets] = useState({})
+  useEffect(() => { setOffsets((o) => (Object.keys(o).length ? {} : o)) }, [baseLayout])
+  const layout = useMemo(() => applyClusterOffsets(baseLayout, offsets), [baseLayout, offsets])
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
   const { W, H, CX, CY, nodes, byId, edges, domMetas, spineMeta, adj } = layout
 
   // Visible set of nodes based on active domain(s)
@@ -117,7 +124,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     // If filter didn't match any node in this graph, don't dim everything — keep all nodes visible!
     if (s.size === 0) return null
     return s
-  }, [activeDomain, activeDomains, nodes])
+  }, [activeDomain, activeDomains, baseLayout]) // ids/groups only: dragging a cluster must not recompute visibility
 
   // Cross-domain neighbours set
   const neighbourSet = useMemo(() => {
@@ -131,7 +138,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       }
     })
     return nb
-  }, [visibleSet, showNeighbours, nodes, adj])
+  }, [visibleSet, showNeighbours, baseLayout]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Active flow node IDs
   const flowNodeIds = useMemo(() => {
@@ -155,10 +162,52 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     return matches
   }, [searchQuery, nodes])
 
+  // ---- Search bar + group-by-cluster highlight -------------------------------------------------
+  const [localQ, setLocalQ] = useState('')
+  const [pickedId, setPickedId] = useState(null)
+  const [focusGroup, setFocusGroup] = useState(null)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchBoxRef = useRef(null)
+  const qLow = localQ.trim().toLowerCase()
+
+  const clusterOf = useCallback((n) => n.group_name || domMetas[n.d]?.n || n.d, [domMetas])
+  const clusters = useMemo(() => {
+    const m = new Map()
+    nodes.forEach((n) => {
+      if (!m.has(n.d)) m.set(n.d, { key: n.d, name: clusterOf(n), color: domMetas[n.d]?.c || n.color, nodes: [] })
+      m.get(n.d).nodes.push(n)
+    })
+    return [...m.values()]
+  }, [nodes, domMetas, clusterOf])
+
+  const nodeHits = useMemo(() => {
+    if (!qLow) return []
+    return nodes.filter((n) => `${n.n} ${n.l1 || ''} ${n.l2 || ''}`.toLowerCase().includes(qLow) || clusterOf(n).toLowerCase().includes(qLow))
+  }, [nodes, qLow, clusterOf])
+
+  const flowHits = useMemo(() => {
+    const list = propFlows || []
+    if (!onSelectFlow || !qLow) return []
+    return list.map((f, i) => ({ i, t: f.t || f.title || f.key || '' })).filter((f) => f.t.toLowerCase().includes(qLow))
+  }, [propFlows, onSelectFlow, qLow])
+
+  // Highlight state: core (matches / group) at full strength, their direct neighbours softened, the rest dimmed
+  const hl = useMemo(() => {
+    let core = null
+    if (focusGroup) core = new Set(nodes.filter((n) => n.d === focusGroup).map((n) => n.id))
+    else if (pickedId && byId[pickedId]) core = new Set([pickedId])
+    else if (qLow) core = new Set(nodeHits.map((n) => n.id))
+    if (!core) return null
+    const near = new Set()
+    core.forEach((id) => adj[id]?.forEach((nb) => { if (!core.has(nb)) near.add(nb) }))
+    return { core, near }
+  }, [focusGroup, pickedId, qLow, nodeHits, nodes, byId, adj])
+
   // Center & Fit graph to container (auto-frames visible elements perfectly)
   const fit = useCallback(() => {
     const el = containerRef.current
     if (!el) return
+    const { W, H, nodes, domMetas, spineMeta } = layoutRef.current // latest positions, without re-fitting on every drag step
     const w = el.clientWidth || window.innerWidth || 950
     const h = el.clientHeight || window.innerHeight || 650
 
@@ -206,6 +255,18 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       maxX = Math.max(maxX, isOutside ? W + 30 : W - 80)
       minY = Math.min(minY, isOutside ? -45 : 80)
       maxY = Math.max(maxY, isOutside ? H + 45 : H - 80)
+      // every cluster halo, whatever the number of clusters, so none is clipped at the edge
+      Object.values(domMetas || {}).forEach((m) => {
+        if (!m || m.cx == null) return
+        const hr = (m.r || 185) + 72
+        minX = Math.min(minX, m.cx - hr); maxX = Math.max(maxX, m.cx + hr)
+        minY = Math.min(minY, m.cy - hr); maxY = Math.max(maxY, m.cy + hr)
+      })
+      if (spineMeta?.hasNodes) {
+        const sr = spineMeta.r || 255
+        minX = Math.min(minX, spineMeta.cx - sr); maxX = Math.max(maxX, spineMeta.cx + sr)
+        minY = Math.min(minY, spineMeta.cy - sr); maxY = Math.max(maxY, spineMeta.cy + sr)
+      }
     }
 
     // Safety fallback if bounds are invalid
@@ -226,12 +287,77 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     const availW = Math.max(200, w - padding * 2)
     const availH = Math.max(200, h - padding * 2)
 
-    const scale = Math.max(0.3, Math.min(1.05, Math.min(availW / contentW, availH / contentH)))
+    const scale = Math.max(0.08, Math.min(1.05, Math.min(availW / contentW, availH / contentH))) // a large graph (many clusters) is shrunk to fit, never clipped
     const tx = w / 2 - midX * scale
     const ty = h / 2 - midY * scale
 
     setTransform({ scale, tx, ty })
-  }, [W, H, nodes, visibleSet, activeDomain, domMetas, spineMeta, domainLabelPosition])
+  }, [baseLayout, visibleSet, activeDomain, domainLabelPosition]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Smoothly animate the camera to a target transform
+  const animateTo = useCallback((target) => {
+    const start = { ...transform }
+    const t0 = performance.now()
+    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current)
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / 450)
+      const e = 1 - Math.pow(1 - k, 3)
+      setTransform({ scale: start.scale + (target.scale - start.scale) * e, tx: start.tx + (target.tx - start.tx) * e, ty: start.ty + (target.ty - start.ty) * e })
+      if (k < 1) animFrameRef.current = requestAnimationFrame(step)
+    }
+    animFrameRef.current = requestAnimationFrame(step)
+  }, [transform])
+
+  // Zoom so that a set of nodes fills the viewport
+  const fitNodes = useCallback((list) => {
+    const el = containerRef.current
+    if (!el || !list.length) return
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+    list.forEach((n) => {
+      x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2)
+      y0 = Math.min(y0, n.y - n.h / 2); y1 = Math.max(y1, n.y + n.h / 2)
+    })
+    const w = el.clientWidth || 900
+    const h = el.clientHeight || 600
+    const pad = 70
+    const scale = Math.max(0.1, Math.min(1.25, (w - pad * 2) / Math.max(120, x1 - x0), (h - pad * 2) / Math.max(120, y1 - y0)))
+    animateTo({ scale, tx: w / 2 - ((x0 + x1) / 2) * scale, ty: h / 2 - ((y0 + y1) / 2) * scale })
+  }, [animateTo])
+
+  // Reset: put dragged clusters back, then fit once the restored layout has rendered
+  const [pendingFit, setPendingFit] = useState(false)
+  const resetView = useCallback(() => { setOffsets({}); setPendingFit(true) }, [])
+  useEffect(() => { if (pendingFit) { fit(); setPendingFit(false) } }, [pendingFit, fit, layout])
+
+  const clearSearch = useCallback(() => {
+    setLocalQ(''); setPickedId(null); setFocusGroup(null); setSearchOpen(false)
+    fit()
+  }, [fit])
+
+  const pickNode = (n) => {
+    setPickedId(n.id); setFocusGroup(null); setLocalQ(n.n); setSearchOpen(false)
+    onSelectNode?.(n.id)
+    focusNode(n.id)
+  }
+  const pickGroup = (c) => {
+    setFocusGroup(c.key); setPickedId(null); setLocalQ(c.name); setSearchOpen(false)
+    fitNodes(c.nodes)
+  }
+  const onSearchKey = (e) => {
+    e.stopPropagation()
+    if (e.key === 'Escape') { clearSearch(); e.currentTarget.blur() }
+    else if (e.key === 'Enter') {
+      if (nodeHits.length === 1) pickNode(nodeHits[0])
+      else if (nodeHits.length > 1) { setSearchOpen(false); fitNodes(nodeHits) } // several matches: frame them all
+    }
+  }
+
+  // close the dropdown on outside click
+  useEffect(() => {
+    const close = (e) => { if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) setSearchOpen(false) }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [])
 
   // Zoom function centered at arbitrary point
   const zoomAt = useCallback((factor, cx, cy) => {
@@ -345,17 +471,25 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     zoomIn: () => zoomAt(1.25),
     zoomOut: () => zoomAt(0.8),
     fit,
-    resetLayout: fit,
+    resetLayout: resetView,
     focusNode,
     toggleFullscreen,
     isFullscreen: () => isFullscreen,
-  }), [zoomAt, fit, focusNode, toggleFullscreen, isFullscreen])
+  }), [zoomAt, fit, resetView, focusNode, toggleFullscreen, isFullscreen])
 
-  // Initial fit and window resize listener
+  // Initial fit, then again once the container has its real size, and on every resize
   useEffect(() => {
     fit()
+    const settle = setTimeout(fit, 150)
     window.addEventListener('resize', fit)
+    let ro
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      ro = new ResizeObserver(() => fit())
+      ro.observe(containerRef.current)
+    }
     return () => {
+      clearTimeout(settle)
+      ro?.disconnect()
       window.removeEventListener('resize', fit)
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current)
     }
@@ -400,6 +534,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     if (!el) return
 
     const handleWheel = (e) => {
+      if (e.target?.closest?.('[data-no-zoom]')) return // scroll the search list, don't zoom the graph
       e.preventDefault()
       e.stopPropagation()
       const rect = el.getBoundingClientRect()
@@ -448,6 +583,34 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       containerX: e.clientX - rect.left,
       containerY: e.clientY - rect.top,
     })
+  }
+
+  // Drag a whole cluster (halo or title): every card inside moves with it and its edges follow
+  const scaleRef = useRef(1)
+  scaleRef.current = transform.scale
+  const [draggingKey, setDraggingKey] = useState(null)
+  const startClusterDrag = (key, e) => {
+    if (!propNodes || propNodes.length === 0) return // canonical template layout stays fixed
+    if (e.button !== undefined && e.button !== 0) return
+    e.stopPropagation()
+    const start = { x: e.clientX, y: e.clientY, base: offsets[key] || { x: 0, y: 0 }, moved: false }
+    const move = (ev) => {
+      if (!start.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return // a plain click is not a drag
+      start.moved = true
+      const k = scaleRef.current || 1
+      setOffsets((o) => ({ ...o, [key]: { x: start.base.x + (ev.clientX - start.x) / k, y: start.base.y + (ev.clientY - start.y) / k } }))
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      setDraggingKey(null)
+      if (start.moved) panStartRef.current.moved = true // swallow the click that follows a drag
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    setDraggingKey(key)
   }
 
   // Colors tuned to Matte Titanium Grey (Dark) and Clean Paper (Light)
@@ -503,6 +666,88 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       onPointerLeave={onPointerUp}
       onClick={handleCanvasClick}
     >
+      {/* Search + group-by-cluster (top-left, aligned with the zoom controls on the right) */}
+      <div
+        ref={searchBoxRef}
+        data-no-zoom
+        className={`absolute left-3.5 ${isFullscreen ? 'top-16' : 'top-3.5'} z-30 w-[300px] max-w-[calc(100%-26rem)] min-w-[200px]`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 rounded-xl border border-line bg-surface/95 px-2.5 py-1.5 backdrop-blur shadow-md focus-within:border-brand/60">
+          <Search size={14} className="shrink-0 text-muted" />
+          <input
+            value={localQ}
+            onChange={(e) => { setLocalQ(e.target.value); setPickedId(null); setFocusGroup(null); setSearchOpen(true) }}
+            onFocus={() => setSearchOpen(true)}
+            onKeyDown={onSearchKey}
+            placeholder="Search nodes or cycles..."
+            aria-label="Search nodes or cycles"
+            className="min-w-0 flex-1 bg-transparent text-xs text-ink placeholder:text-muted outline-none"
+          />
+          {(localQ || hl) && (
+            <button type="button" onClick={clearSearch} className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink cursor-pointer" title="Clear search" aria-label="Clear search">
+              <X size={13} />
+            </button>
+          )}
+        </div>
+        {hl && (
+          <div className="mt-1 px-1 text-[10.5px] font-semibold text-brand">
+            {focusGroup ? `Group: ${localQ} · ${hl.core.size} nodes` : `${hl.core.size} match${hl.core.size === 1 ? '' : 'es'}`} · others dimmed
+          </div>
+        )}
+        {searchOpen && (
+          <div className="mt-1.5 max-h-[52vh] overflow-y-auto scroll-thin rounded-xl border border-line bg-surface/98 p-1.5 shadow-xl backdrop-blur" role="listbox">
+            {!qLow && (
+              <>
+                <div className="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-muted">Group by cluster</div>
+                {clusters.map((c) => (
+                  <button key={c.key} type="button" onClick={() => pickGroup(c)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-ink hover:bg-surface2 cursor-pointer">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.color }} />
+                    <span className="min-w-0 flex-1 truncate font-semibold">{c.name}</span>
+                    <span className="rounded-full bg-surface2 px-1.5 text-[10px] text-muted">{c.nodes.length}</span>
+                  </button>
+                ))}
+              </>
+            )}
+            {qLow && nodeHits.length === 0 && flowHits.length === 0 && (
+              <div className="px-2 py-3 text-center text-xs text-muted">No nodes or cycles match “{localQ}”</div>
+            )}
+            {qLow && clusters.map((c) => {
+              const hits = nodeHits.filter((n) => n.d === c.key)
+              if (!hits.length) return null
+              return (
+                <div key={c.key} className="mb-1">
+                  <button type="button" onClick={() => pickGroup(c)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[10.5px] font-bold uppercase tracking-wide text-muted hover:bg-surface2 hover:text-brand cursor-pointer" title="Highlight this whole cluster">
+                    <Layers size={11} style={{ color: c.color }} />
+                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                    <span className="font-semibold normal-case">{hits.length}/{c.nodes.length}</span>
+                  </button>
+                  {hits.slice(0, 12).map((n) => (
+                    <button key={n.id} type="button" onClick={() => pickNode(n)} className="flex w-full items-center gap-2 rounded-lg py-1.5 pl-6 pr-2 text-left text-xs text-ink hover:bg-surface2 cursor-pointer">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: n.color || c.color }} />
+                      <span className="truncate">{n.n}</span>
+                    </button>
+                  ))}
+                  {hits.length > 12 && <div className="pl-6 pr-2 text-[10.5px] text-muted">+{hits.length - 12} more — press Enter to frame all</div>}
+                </div>
+              )
+            })}
+            {flowHits.length > 0 && (
+              <div className="mt-1 border-t border-line pt-1">
+                <div className="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-muted">Cycles</div>
+                {flowHits.map((f) => (
+                  <button key={f.i} type="button" onClick={() => { onSelectFlow(f.i); setSearchOpen(false) }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-ink hover:bg-surface2 cursor-pointer">
+                    <span className="grid h-4 w-4 shrink-0 place-items-center rounded bg-brand/10 text-[9px] font-bold text-brand">{f.i + 1}</span>
+                    <span className="truncate">{f.t}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Floating Canvas Controls (Zoom In, Zoom Out, Reset Fit, Full Screen) */}
       <div className="absolute right-3.5 top-3.5 z-20 flex items-center gap-1.5 rounded-xl border border-line bg-surface/90 p-1 backdrop-blur shadow-md">
         <button
@@ -532,10 +777,10 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
           type="button"
           onClick={(e) => {
             e.stopPropagation()
-            fit()
+            resetView()
           }}
           className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-ink hover:bg-surface2 hover:text-brand transition cursor-pointer"
-          title="Reset View"
+          title="Reset View (also restores dragged clusters)"
         >
           <RotateCcw size={12} />
           <span>Reset</span>
@@ -726,17 +971,18 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
           {(!propNodes || spineMeta?.hasNodes) && (
             <>
               <circle
-                cx={CX}
-                cy={CY}
+                cx={spineMeta.cx ?? CX}
+                cy={spineMeta.cy ?? CY}
                 r={spineMeta.r || 255}
                 fill={spineMeta.c}
                 opacity={isDark ? '0.12' : '0.06'}
-                className="transition-opacity pointer-events-none"
+                className={propNodes?.length ? (draggingKey ? 'cursor-grabbing' : 'cursor-grab') : 'pointer-events-none'}
+                onPointerDown={(e) => startClusterDrag(baseLayout.nodes.find((n) => String(n.d).toLowerCase().includes('spine'))?.d || 'spine', e)}
               />
               {!hideDomainLabels && (
                 <text
-                  x={CX}
-                  y={CY + 8}
+                  x={spineMeta.cx ?? CX}
+                  y={(spineMeta.cy ?? CY) + 8}
                   textAnchor="middle"
                   fill={spineMeta.c}
                   opacity={isDark ? '0.85' : '0.6'}
@@ -797,7 +1043,8 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
             return (
               <g
                 key={`halo-${d}`}
-                className={`transition-opacity ${onDomainClick ? 'cursor-pointer' : 'pointer-events-none'}`}
+                className={`transition-opacity ${draggingKey === d ? 'cursor-grabbing' : propNodes?.length ? 'cursor-grab' : onDomainClick ? 'cursor-pointer' : 'pointer-events-none'}`}
+                onPointerDown={(e) => startClusterDrag(d, e)}
                 onClick={(e) => handleDomainClick(d, m, e)}
               >
                 <circle
@@ -806,7 +1053,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
                   r={m.r + 72}
                   fill={m.c}
                   opacity={isTargetDomain ? (isDark ? '0.18' : '0.11') : (isDark ? '0.08' : '0.055')}
-                  className={onDomainClick ? 'pointer-events-auto hover:opacity-25 transition-opacity' : ''}
+                  className={onDomainClick || propNodes?.length ? 'pointer-events-auto hover:opacity-25 transition-opacity' : ''}
                 />
                 {!hideDomainLabels && (
                   <text
@@ -816,7 +1063,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
                     dominantBaseline={isOutside ? dominantBaseline : undefined}
                     fill={m.c}
                     opacity={isTargetDomain ? '1' : '0.85'}
-                    className={`select-none font-bold ${onDomainClick ? 'pointer-events-auto hover:scale-105 hover:opacity-100 transition-all' : ''}`}
+                    className={`select-none font-bold ${onDomainClick || propNodes?.length ? 'pointer-events-auto hover:opacity-100 transition-opacity' : ''}`}
                     style={{
                       fontFamily: "'Barlow', 'Inter', sans-serif",
                       fontSize: isOutside ? '14px' : '15px',
@@ -859,8 +1106,14 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
                 }
               }
 
+              let isSearchHit = false
+              if (hl) {
+                isSearchHit = hl.core.has(e.srcId) || hl.core.has(e.tgtId)
+                isDim = !isSearchHit
+              }
+
               const isTouchesSelected = selId && (e.srcId === selId || e.tgtId === selId)
-              const isHighlighted = isFlowHighlighted || (isTouchesSelected && !isDim)
+              const isHighlighted = isFlowHighlighted || isSearchHit || (isTouchesSelected && !isDim)
 
               const edgeColor = isHighlighted ? themeColors.accent : themeColors.edge
 
@@ -880,7 +1133,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
                     }}
                   />
                   {/* Label shown on curve arch when touched by selection or active in flow */}
-                  {(isTouchesSelected || isFlowHighlighted) && !isDim && (
+                  {(isTouchesSelected || isFlowHighlighted || (isSearchHit && hl.core.size <= 3)) && !isDim && (
                     <text
                       x={e.mx}
                       y={e.my - 4}
@@ -937,8 +1190,10 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
                 }
               }
 
-              const opacity = isDim ? 0.1 : isNeighbour ? 0.38 : 1
-              const strokeWidth = isDiscrepancy ? 2.8 : (isSelected ? 3.2 : isFound ? 2.6 : 1.6)
+              let opacity = isDim ? 0.1 : isNeighbour ? 0.38 : 1
+              const isHit = hl?.core.has(n.id)
+              if (hl) opacity = isHit ? 1 : hl.near.has(n.id) ? 0.5 : 0.1
+              const strokeWidth = isDiscrepancy ? 2.8 : (isSelected ? 3.2 : isHit ? 3 : isFound ? 2.6 : 1.6)
 
               return (
                 <g
@@ -946,7 +1201,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
                   className="gnode cursor-pointer transition-opacity duration-150"
                   style={{
                     opacity,
-                    pointerEvents: isDim ? 'none' : 'auto',
+                    pointerEvents: isDim && !hl ? 'none' : 'auto',
                   }}
                   onClick={(e) => handleNodeClick(e, n.id)}
                 >
@@ -958,7 +1213,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
                     rx={9}
                     stroke={isSelected ? themeColors.accent : nodeColor}
                     strokeWidth={strokeWidth}
-                    strokeDasharray={isFound ? '5 3' : (n.gap_status === 'missing' ? '6 3' : undefined)}
+                    strokeDasharray={isFound && !isHit ? '5 3' : (n.gap_status === 'missing' ? '6 3' : undefined)}
                     style={{
                       fill: isDiscrepancy
                         ? (isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2')

@@ -18,6 +18,7 @@ import { Spinner, Loading, EmptyState } from '../common/States'
 import { files as filesApi } from '../../api'
 import { bytes, timeAgo } from '../../lib/format'
 import { useToast } from '../../context/ToastContext'
+import useWorkspaceAccess from '../../lib/useWorkspaceAccess'
 
 const ALLOWED = ['csv', 'xlsx', 'pdf', 'txt', 'docx', 'sql']
 const MAX_MB = 5
@@ -32,6 +33,7 @@ export default function TelemetryUploadZone({
   onProcessingUpdate,
 }) {
   const toast = useToast()
+  const { readOnly } = useWorkspaceAccess() // published by someone else: view the files, no upload / delete
   const inputRef = useRef(null)
   const [drag, setDrag] = useState(false)
   const [queue, setQueue] = useState([]) // in-flight uploads: { id, name, pct, error }
@@ -183,7 +185,7 @@ export default function TelemetryUploadZone({
             <UploadCloud size={16} />
           </span>
           <div>
-            <h2 className="text-sm font-bold text-ink">Upload Business Data</h2>
+            <h2 className="text-sm font-bold text-ink">Upload Business Telemetry</h2>
             <p className="text-[11px] text-muted">
               Map real-world enterprise telemetry onto your Knowledge Graph
             </p>
@@ -208,6 +210,11 @@ export default function TelemetryUploadZone({
       <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 scroll-thin">
         {/* Drag and Drop Dropzone */}
         {/* [GENIE | 2026-12-08 16:30 IST] guide anchor */}
+        {readOnly ? (
+          <p data-testid="upload-readonly" className="rounded-2xl border border-line bg-surface2/30 p-4 text-center text-xs text-muted">
+            This workspace is published and read-only, so files cannot be added or removed. You can still view them below.
+          </p>
+        ) : (
         <div
           data-genie="upload-zone"
           onDragOver={(e) => {
@@ -255,6 +262,7 @@ export default function TelemetryUploadZone({
             }}
           />
         </div>
+        )}
 
         {/* Upload Queue (in flight progress) */}
         {queue.length > 0 && (
@@ -381,6 +389,7 @@ export default function TelemetryUploadZone({
                         <Eye size={13} />
                       </button>
 
+                      {!readOnly && (
                       <button
                         type="button"
                         onClick={() => handleDelete(file.id, file.name)}
@@ -389,6 +398,7 @@ export default function TelemetryUploadZone({
                       >
                         <Trash2 size={13} />
                       </button>
+                      )}
                     </div>
                   </div>
                 )

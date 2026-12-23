@@ -6,6 +6,7 @@ import {
   Mail,
   Share2,
   SlidersHorizontal,
+  TrendingUp,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -17,7 +18,7 @@ import {
 import { Link } from 'react-router-dom'
 
 export default function AnalystSidebar({
-  activeTab = 'command_center',
+  activeTab = 'live_kpis',
   onSelectTab,
   collapsed = false,
   onToggleCollapse,
@@ -66,24 +67,39 @@ export default function AnalystSidebar({
   }, [])
 
   const navItems = [
+    // Hidden for now (kept for future use):
+    // {
+    //   id: 'command_center',
+    //   label: 'Command center',
+    //   icon: LayoutDashboard,
+    //   badge: null
+    // },
+    // {
+    //   id: 'receivables',
+    //   label: 'Receivables',
+    //   icon: Mail,
+    //   badge: null
+    // },
     {
-      id: 'command_center',
-      label: 'Command center',
-      icon: LayoutDashboard,
+      id: 'live_kpis',
+      label: 'Live data KPIs',
+      icon: CircleDollarSign,
       badge: null
     },
-    {
-      id: 'receivables',
-      label: 'Receivables',
-      icon: Mail,
-      badge: null
-    },
-    {
-      id: 'assumptions',
-      label: 'Assumptions',
-      icon: SlidersHorizontal,
-      badge: null
-    }
+    // Hidden for now (kept for future use):
+    // {
+    //   id: 'assumptions',
+    //   label: 'Assumptions',
+    //   icon: SlidersHorizontal,
+    //   badge: null
+    // },
+    // Hidden for now (kept for future use):
+    // {
+    //   id: 'business_value',
+    //   label: 'Business Value Simulation',
+    //   icon: TrendingUp,
+    //   badge: null
+    // }
   ]
 
   return (

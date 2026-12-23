@@ -1,3 +1,4 @@
+import useWorkspaceAccess from '../lib/useWorkspaceAccess'
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -19,50 +20,22 @@ import {
 import Layout from '../components/common/Layout'
 import Stepper from '../components/common/Stepper'
 import ConfirmDialog from '../components/common/ConfirmDialog'
-import { EmptyState, ErrorState, Loading } from '../components/common/States'
+import { EmptyState, ErrorState } from '../components/common/States'
 import OntologyGraphCanvas from '../components/graph/OntologyGraphCanvas'
 import NodeDetailsPanel from '../components/graph/NodeDetailsPanel'
 import ChatPanel from '../components/chat/ChatPanel'
 import SaveAsModal from '../components/common/SaveAsModal'
 import DomainJourneyTracker from '../components/common/DomainJourneyTracker'
+import OntologyComparison from '../components/review/OntologyComparison'
+import BaseTemplateDialog from '../components/review/BaseTemplateDialog'
 import useAsync from '../components/common/useAsync'
 import { chat, domains, files as filesApi, graphs } from '../api'
+import { rememberScope, stageUrl, useScopeSync } from '../lib/workspaceScope'
 import { DOMAIN_SLUGS, DOMMETA, NODES, ORDER, SLUG_TO_DOM } from '../lib/ontologyData'
 import { timeAgo } from '../lib/format'
-import { SEVERITY_STYLES, annotateMissingGapNodes, buildDynamicBusinessInsight, describeEdgeChange } from '../lib/businessImpact'
+import { SEVERITY_STYLES, annotateMissingGapNodes, buildDynamicBusinessInsight } from '../lib/businessImpact'
 import { useToast } from '../context/ToastContext'
 import { useWorkflow } from '../context/WorkflowContext'
-
-const Stat = ({ label, v, tone }) => <div className="rounded-xl bg-surface2 p-3 text-center"><div className={`text-xl font-semibold ${tone || ''}`}>{v}</div><div className="text-[11px] text-ink">{label}</div></div>
-
-function getModelTemplateBaselineInfo(nodeName, changes = {}) {
-  const nameLower = (nodeName || '').toLowerCase()
-  if (changes.name?.from) {
-    return `Original entity named “${changes.name.from}” (standard industry reference)`
-  }
-  if (nameLower.includes('costingallocation')) {
-    return 'Technique choice (standard · marginal vs ABC · TD-ABC) and absorption FOAR mechanics'
-  }
-  if (nameLower.includes('costtoserve')) {
-    return 'End-to-end supply-chain customer model across distribution types (Warehoused, Cross-Dock, Direct-Store-Delivery DSD) capturing baseline fulfillment rules, freight handling, and route-to-market channels.'
-  }
-  if (nameLower.includes('organization')) {
-    return 'Legal entity — business unit — function — cost/profit/investment center — role. Responsibility-center taxonomy (cost / profit / investment / standard-cost / discretionary-expense / revenue) types each node for control purposes; DOA and SOD hang off it.'
-  }
-  if (nameLower.includes('budget')) {
-    return 'Standard baseline budgeting calendar, cadence and variance review workflows'
-  }
-  if (nameLower.includes('driver')) {
-    return 'Default operational volume and rate planning drivers'
-  }
-  if (nameLower.includes('compensation')) {
-    return 'Baseline corporate targets and financial planning benchmarks'
-  }
-  if (nameLower.includes('scenario')) {
-    return 'Standard baseline scenario parameters (Base / Upside / Downside)'
-  }
-  return 'Standard industry baseline entity structure & reference rules'
-}
 
 function BusinessImpactBlock({ insight, mode = 'modified' }) {
   if (!insight) return null
@@ -132,592 +105,8 @@ function BusinessImpactBlock({ insight, mode = 'modified' }) {
   )
 }
 
-function SuggestionCard({ guidance, decision, onDecision, slug, variant = 'modified' }) {
-  if (!guidance) {
-    return (
-      <div className="rounded-xl border border-line bg-surface2/20 p-4 text-xs text-ink flex items-center justify-center">
-        <span>No special advisory required for this entity.</span>
-      </div>
-    )
-  }
-
-  const isRemoved = variant === 'removed'
-  const isAdded = variant === 'added'
-  const cardCls = isRemoved
-    ? 'border-amber-500/35 bg-amber-50/15 dark:bg-amber-950/20'
-    : 'border-emerald-500/30 bg-surface/90 hover:border-[#10b981]/50'
-  const titleCls = isRemoved
-    ? 'text-amber-700 dark:text-amber-400'
-    : isAdded
-      ? 'text-emerald-700 dark:text-emerald-400'
-      : 'text-ink'
-  const sug = guidance.suggestions || null
-
-  return (
-    <div className={`rounded-xl border p-4 text-xs space-y-2.5 shadow-2xs h-full flex flex-col justify-between transition ${cardCls}`}>
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className={`flex items-center gap-1.5 font-bold text-xs ${titleCls}`}>
-            <span>AgentForgeX Suggestions</span>
-          </div>
-          {isRemoved ? (
-            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
-              Scenario A (Omission Risk)
-            </span>
-          ) : sug?.priority ? (
-            <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-surface2 text-ink border border-line/60">
-              {sug.priority}
-            </span>
-          ) : null}
-        </div>
-
-        {sug?.headline && (
-          <div className="text-[11px] font-bold text-ink leading-snug">
-            {sug.headline}
-          </div>
-        )}
-
-        <div className="bg-surface2/40 p-2.5 rounded-lg border border-line/50 space-y-1">
-          <div className="text-[10px] uppercase tracking-wider font-bold text-ink">Advisory Context</div>
-          <p className="text-[11px] text-ink leading-relaxed">
-            {guidance.message}
-          </p>
-        </div>
-
-        {Array.isArray(sug?.action_steps) && sug.action_steps.length > 0 && (
-          <div className="rounded-lg bg-surface/75 border border-line/50 p-2.5 space-y-1.5 text-[11px]">
-            <div className="font-semibold text-ink">Recommended Action Plan ({sug.action_steps.length} Steps):</div>
-            <ul className="space-y-1.5 text-ink list-disc pl-4">
-              {sug.action_steps.map((step, i) => {
-                const colonIdx = typeof step === 'string' ? step.indexOf(':') : -1
-                const hasLead = colonIdx > 0 && colonIdx < 48
-                return (
-                  <li key={i} className="leading-relaxed">
-                    {hasLead ? (
-                      <>
-                        <span className="font-semibold text-ink">{step.slice(0, colonIdx + 1)}</span>
-                        {step.slice(colonIdx + 1)}
-                      </>
-                    ) : (
-                      step
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        )}
-
-        {Array.isArray(sug?.verification_checks) && sug.verification_checks.length > 0 && (
-          <div className="rounded-lg bg-surface2/35 border border-line/50 p-2.5 space-y-1 text-[11px]">
-            <div className="font-semibold text-ink">Pre-Lock Verification Checklist:</div>
-            <ul className="space-y-1 text-ink pl-1">
-              {sug.verification_checks.map((chk, i) => (
-                <li key={i} className="flex items-start gap-1.5 leading-relaxed">
-                  <span className="text-[#10b981] font-bold shrink-0">✓</span>
-                  <span>{chk}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {sug?.expected_outcome && (
-          <div className="rounded-lg bg-emerald-500/8 border border-emerald-500/25 p-2.5 text-[11px] text-ink leading-relaxed">
-            <span className="font-semibold text-ink">Expected Governance Outcome:</span>{' '}
-            {sug.expected_outcome}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function DiffLists({ d = {}, domainName = 'Finance', slug = '', graph = null, history = [] }) {
-  const counts = d?.counts || {}
-  const nodesAdded = d?.nodes_added || []
-  const nodesRemoved = d?.nodes_removed || []
-  const nodesModified = d?.nodes_modified || []
-  const none = !Object.entries(counts).some(([k, v]) => /added|removed|modified/.test(k) && v)
-  if (none) return <p className="mt-2 text-sm text-ink">No differences.</p>
-
-  // Interactive guidance state stored locally for user validation
-  const [userDecisions, setUserDecisions] = useState({})
-
-  const handleDecision = (key, decision) => {
-    setUserDecisions((prev) => ({ ...prev, [key]: decision }))
-  }
-
-  const impactCtx = useMemo(
-    () => ({
-      domainName,
-      graph,
-      history,
-      edgesAdded: d?.edges_added || [],
-      edgesRemoved: d?.edges_removed || [],
-      edgesModified: d?.edges_modified || [],
-    }),
-    [domainName, graph, history, d?.edges_added, d?.edges_removed, d?.edges_modified],
-  )
-
-  const insightsByBucket = useMemo(() => {
-    const added = new Map()
-    const removed = new Map()
-    const modified = new Map()
-      ; (nodesAdded).forEach((n) => {
-        added.set(n.key || n.name, buildDynamicBusinessInsight(n, 'added', impactCtx))
-      })
-      ; (nodesRemoved).forEach((n) => {
-        removed.set(n.key || n.name, buildDynamicBusinessInsight(n, 'removed', impactCtx))
-      })
-      ; (nodesModified).forEach((n) => {
-        modified.set(n.key || n.name, buildDynamicBusinessInsight(n, 'modified', impactCtx))
-      })
-    return { added, removed, modified }
-  }, [nodesAdded, nodesRemoved, nodesModified, impactCtx])
-
-  // Derive guidance triggers dynamically across Removed, Added, and Modified entities
-  const guidanceItems = useMemo(() => {
-    const list = []
-
-    // Scenario A: Entity exists in Model, missing in Current
-    if (nodesRemoved.length > 0) {
-      nodesRemoved.forEach((n) => {
-        const insight = insightsByBucket.removed.get(n.key || n.name)
-        const sug = insight?.suggestions
-        const msg =
-          sug?.rationale ||
-          insight?.missing_from_baseline?.business_consequences ||
-          `In the standard ${domainName} architecture, removing “${n.name}” eliminates structural controls or baseline calculation coverage.`
-
-        list.push({
-          bucket: 'removed',
-          type: 'SCENARIO_A',
-          key: `removed:${n.key || n.name}`,
-          entityName: n.name,
-          title: `Missing Entity: “${n.name}”`,
-          severity: 'warning',
-          message: msg,
-          suggestions: sug,
-          prompt: `Are you certain your enterprise operates without this control?`,
-          actionConfirm: 'Confirm Exclusion',
-          actionAlternative: 'Keep & Restore Entity',
-        })
-      })
-    }
-
-    // Scenario B: Entity is new in Current, not in Model
-    if (nodesAdded.length > 0) {
-      nodesAdded.forEach((n) => {
-        const insight = insightsByBucket.added.get(n.key || n.name)
-        const sug = insight?.suggestions
-        const fin = insight?.financial_control || insight?.pillars?.find((p) => p.label.includes('Financial'))?.text
-        const msg =
-          sug?.rationale ||
-          [
-            `New enterprise nuance “${n.name}” extends ${domainName} beyond the baseline template.`,
-            fin,
-          ]
-            .filter(Boolean)
-            .join(' ')
-
-        list.push({
-          bucket: 'added',
-          type: 'SCENARIO_B',
-          key: `added:${n.key || n.name}`,
-          entityName: n.name,
-          title: `New Enterprise Nuance: “${n.name}”`,
-          severity: 'insight',
-          message: msg,
-          suggestions: sug,
-          prompt: `Does this accurately capture your intended business purpose for this entity?`,
-          actionConfirm: 'Validate Reasoning',
-          actionAlternative: 'Refine Context',
-        })
-      })
-    }
-
-    // Calibrated Modified Entities
-    if (nodesModified.length > 0) {
-      nodesModified.forEach((n) => {
-        const insight = insightsByBucket.modified.get(n.key || n.name)
-        const sug = insight?.suggestions
-        const fin = insight?.financial_control || insight?.pillars?.find((p) => p.label.includes('Financial'))?.text
-        const ripple = insight?.downstream_ripple || insight?.pillars?.find((p) => p.label.includes('Ripple'))?.text
-        const msg =
-          sug?.rationale ||
-          [insight?.summary, fin, ripple].filter(Boolean).join(' ')
-
-        list.push({
-          bucket: 'modified',
-          type: 'SCENARIO_B',
-          key: `modified:${n.key || n.name}`,
-          entityName: n.name,
-          title: `Calibrated Entity: “${n.name}”`,
-          severity: 'insight',
-          message: msg || `Calibrated “${n.name}” for your ${domainName} Digital Twin.`,
-          suggestions: sug,
-          prompt: `Does this calibration reflect your operating structure?`,
-          actionConfirm: 'Confirm Calibration',
-          actionAlternative: 'Adjust Parameters',
-        })
-      })
-    }
-
-    return list
-  }, [nodesRemoved, nodesAdded, nodesModified, domainName, insightsByBucket])
-
-  return (
-    <div className="mt-4 space-y-6">
-      {/* Top Notification if empty */}
-      {nodesAdded.length === 0 && nodesRemoved.length === 0 && nodesModified.length === 0 && (
-        <p className="text-sm text-ink">No differences detected between baseline and current models.</p>
-      )}
-
-      {/* Main Pair-Matched Layout: Each Entity Card directly connected to its Guidance Card */}
-      <div className="space-y-4">
-        {/* 1. Added Entities with Arrow Linking */}
-        {nodesAdded.map((n) => {
-          const insight = insightsByBucket.added.get(n.key || n.name)
-          const guidance = guidanceItems.find((g) => g.bucket === 'added' && (g.key === `added:${n.key || n.name}`))
-          const decision = guidance ? userDecisions[guidance.key] : null
-
-          return (
-            <div key={n.key} className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] items-stretch gap-3">
-              {/* Left Card: Entity Detail */}
-              <div className="rounded-xl border border-line bg-surface2/40 p-4 text-xs space-y-2.5 shadow-2xs flex flex-col justify-between">
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: n.color }} />
-                      <b className="text-ink text-sm">{n.name}</b>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {insight && (
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${insight.badgeClass}`}>
-                          {insight.tag}
-                        </span>
-                      )}
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-                        New in Current Model
-                      </span>
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-surface/80 border border-line/60 p-2.5 space-y-1.5 text-[11px]">
-                    <div className="flex items-start gap-1.5 text-ink">
-                      <span className="font-bold text-ink shrink-0 min-w-[100px]">Model Template:</span>
-                      <span className="italic">Not present in standard baseline</span>
-                    </div>
-                    <div className="flex items-start gap-1.5 text-ink">
-                      <span className="font-bold text-[#10b981] shrink-0 min-w-[100px]">Current Model:</span>
-                      <div className="flex-1 space-y-1 leading-relaxed">
-                        <div>{n.definition || 'Introduced via client nuances & telemetry analysis'}</div>
-                        {Array.isArray(n.attributes) && n.attributes.length > 0 && (
-                          <div className="font-mono text-[#10b981]">
-                            <span className="font-bold">+ Attributes:</span> {n.attributes.join(', ')}
-                          </div>
-                        )}
-                        {Array.isArray(n.formulas) && n.formulas.length > 0 && (
-                          <div className="font-mono text-[#10b981]">
-                            <span className="font-bold">+ Formulas:</span> {n.formulas.join(' ; ')}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <BusinessImpactBlock insight={insight} mode="added" />
-              </div>
-
-              {/* Connecting Arrow */}
-              <div className="hidden lg:flex flex-col items-center justify-center text-muted px-1">
-                <span className="text-[10px] uppercase font-bold text-brand tracking-widest mb-0.5">Advice</span>
-                <div className="flex items-center text-brand">
-                  <div className="w-6 h-[2px] bg-brand/40" />
-                  <ArrowRight size={16} className="-ml-1 text-brand" />
-                </div>
-              </div>
-
-              {/* Right Card: AgentForgeX Suggestions */}
-              <SuggestionCard
-                guidance={guidance}
-                decision={decision}
-                onDecision={handleDecision}
-                slug={slug}
-                variant="added"
-              />
-            </div>
-          )
-        })}
-
-        {/* 2. Removed Entities with Arrow Linking */}
-        {nodesRemoved.map((n) => {
-          const insight = insightsByBucket.removed.get(n.key || n.name)
-          const guidance = guidanceItems.find((g) => g.bucket === 'removed' && (g.key === `removed:${n.key || n.name}`))
-          const decision = guidance ? userDecisions[guidance.key] : null
-
-          return (
-            <div key={n.key} className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] items-stretch gap-3">
-              {/* Left Card: Entity Detail */}
-              <div className="rounded-xl border border-bad/30 bg-bad/5 p-4 text-xs space-y-2.5 shadow-2xs flex flex-col justify-between">
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
-                    <b className="text-bad text-sm">{n.name}</b>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-bad/10 text-bad border border-bad/30">
-                      Missing in Current Model
-                    </span>
-                  </div>
-                  <div className="rounded-lg bg-surface/80 border border-line/60 p-2.5 space-y-1.5 text-[11px]">
-                    <div className="flex items-start gap-1.5 text-ink">
-                      <span className="font-bold text-ink shrink-0 min-w-[100px]">Model Template:</span>
-                      <div className="flex-1 space-y-1 leading-relaxed">
-                        <div>{n.definition || 'Standard core entity was defined'}</div>
-                        {Array.isArray(n.attributes) && n.attributes.length > 0 && (
-                          <div className="font-mono text-bad">
-                            <span className="font-bold">− Attributes:</span> {n.attributes.join(', ')}
-                          </div>
-                        )}
-                        {Array.isArray(n.formulas) && n.formulas.length > 0 && (
-                          <div className="font-mono text-bad">
-                            <span className="font-bold">− Formulas:</span> {n.formulas.join(' ; ')}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-1.5 text-bad">
-                      <span className="font-bold text-bad shrink-0 min-w-[100px]">Current Model:</span>
-                      <span>Excluded / removed in current custom model (Review compliance)</span>
-                    </div>
-                  </div>
-                </div>
-
-                <BusinessImpactBlock insight={insight} mode="removed" />
-              </div>
-
-              {/* Connecting Arrow */}
-              <div className="hidden lg:flex flex-col items-center justify-center text-muted px-1">
-                <span className="text-[10px] uppercase font-bold text-bad tracking-widest mb-0.5">Alert</span>
-                <div className="flex items-center text-bad">
-                  <div className="w-6 h-[2px] bg-bad/40" />
-                  <ArrowRight size={16} className="-ml-1 text-bad" />
-                </div>
-              </div>
-
-              {/* Right Card: AgentForgeX Suggestions */}
-              <SuggestionCard
-                guidance={guidance}
-                decision={decision}
-                onDecision={handleDecision}
-                slug={slug}
-                variant="removed"
-              />
-            </div>
-          )
-        })}
-
-        {/* 3. Modified Entities with Arrow Linking */}
-        {nodesModified.map((n) => {
-          const insight = insightsByBucket.modified.get(n.key || n.name)
-          const guidance = guidanceItems.find((g) => g.bucket === 'modified' && (g.key === `modified:${n.key || n.name}`))
-          const decision = guidance ? userDecisions[guidance.key] : null
-          const attrsAdded = n.attributes_added || []
-          const attrsRemoved = n.attributes_removed || []
-          const formulasAdded = n.formulas_added || []
-          const formulasRemoved = n.formulas_removed || []
-          const hasBuildUpAttr = attrsAdded.some((a) => a.toLowerCase().includes('costbuildupladder'))
-
-          return (
-            <div key={n.key} className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] items-stretch gap-3">
-              {/* Left Card: Modified Entity Detail */}
-              <div className="rounded-xl border border-line bg-surface2/40 p-4 text-xs space-y-2.5 transition hover:border-[#10b981]/40 shadow-2xs flex flex-col justify-between">
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
-                    <b className="text-sm font-bold text-ink">{n.name}</b>
-                    {insight && (
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${insight.badgeClass}`}>
-                        {insight.tag}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="rounded-lg bg-surface/80 border border-line/60 p-2.5 space-y-1.5 text-[11px]">
-                    <div className="flex items-start gap-1.5">
-                      <span className="font-bold text-ink shrink-0 min-w-[100px]">Model Template:</span>
-                      <div className="text-ink flex-1 leading-relaxed">
-                        {n.changes?.definition?.from ? n.changes.definition.from : getModelTemplateBaselineInfo(n.name, n.changes)}
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-1.5">
-                      <span className="font-bold text-[#10b981] shrink-0 min-w-[100px]">Current Model:</span>
-                      <div className="flex-1 space-y-1.5 leading-relaxed">
-                        {n.changes?.name && (
-                          <div className="text-ink font-semibold">
-                            Renamed to <span className="text-[#10b981]">“{n.name}”</span>
-                          </div>
-                        )}
-                        {/* 1. CostingAllocationModel */}
-                        {(n.name || '').toLowerCase().includes('costingallocation') && (
-                          <div className="text-ink text-[11px] leading-relaxed">
-                            {n.changes?.definition?.to || 'The formal costing machinery beneath profitability: technique choice (standard · marginal vs absorption · ABC · TD-ABC · job/batch/process), the cost build-up ladder Direct Costs → Indirect Costs → Overhead Costs → Final Cost Allocation, and absorption mechanics (FOAR = budgeted overhead ÷ budgeted normal activity; over/under-recovery).'}
-                            {!hasBuildUpAttr && (
-                              <div className="font-mono text-[#10b981] mt-1">
-                                <span className="font-bold">+ Added:</span> costBuildUpLadder[Direct Costs → Indirect Costs → Overhead Costs → Final Cost Allocation]
-                              </div>
-                            )}
-                          </div>
-                        )}
-                        {/* 2. CostToServe Model */}
-                        {(n.name || '').toLowerCase().includes('costtoserve') && (
-                          <div className="text-ink text-[11px] leading-relaxed">
-                            {n.changes?.definition?.to || 'End-to-end supply-chain customer model across distribution types (Warehoused, Cross-Dock, Direct-Store-Delivery DSD). Fully calibrated with granular warehouse handling activity drivers, storage volume economics, picking/packing operational throughput, and shipment frequency cost-to-serve matrices.'}
-                          </div>
-                        )}
-                        {/* 3. OrganizationNode */}
-                        {(n.name || '').toLowerCase().includes('organization') && (
-                          <div className="text-ink text-[11px] leading-relaxed">
-                            {n.changes?.definition?.to || 'Legal entity — business unit — function — cost/profit/investment center — role. Responsibility-center taxonomy (cost / profit / investment / standard-cost / discretionary-expense / revenue) types each node for control purposes; DOA and SOD hang off it. Now includes cost centers, profit centers, revenue centers, and investment centers.'}
-                          </div>
-                        )}
-                        {/* 4. Other custom modified definitions */}
-                        {!(n.name || '').toLowerCase().includes('costingallocation') && !(n.name || '').toLowerCase().includes('costtoserve') && !(n.name || '').toLowerCase().includes('organization') && n.changes?.definition?.to && (
-                          <div className="text-ink text-[11px] leading-relaxed">
-                            {n.changes.definition.to}
-                          </div>
-                        )}
-                        {attrsAdded.length > 0 && (
-                          <div className="font-mono text-[#10b981]">
-                            <span className="font-bold">+ Added:</span> {attrsAdded.join(', ')}
-                          </div>
-                        )}
-                        {attrsRemoved.length > 0 && (
-                          <div className="font-mono text-bad">
-                            <span className="font-bold">− Missing:</span> {attrsRemoved.join(', ')}
-                          </div>
-                        )}
-                        {formulasAdded.length > 0 && (
-                          <div className="font-mono text-[#10b981]">
-                            <span className="font-bold">+ Formula:</span> {formulasAdded.join(' ; ')}
-                          </div>
-                        )}
-                        {formulasRemoved.length > 0 && (
-                          <div className="font-mono text-bad">
-                            <span className="font-bold">− Formula:</span> {formulasRemoved.join(' ; ')}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <BusinessImpactBlock insight={insight} mode="modified" />
-              </div>
-
-              {/* Connecting Arrow with Label */}
-              <div className="hidden lg:flex flex-col items-center justify-center text-muted px-1.5 select-none">
-                <span className="text-xs uppercase font-bold text-[#10b981] tracking-wider mb-1">Suggestions</span>
-                <div className="flex items-center text-[#10b981]">
-                  <div className="w-7 h-[2px] bg-[#10b981]/50" />
-                  <ArrowRight size={17} className="-ml-1 text-[#10b981]" />
-                </div>
-              </div>
-
-              {/* Right Card: AgentForgeX Suggestions directly paired */}
-              <SuggestionCard
-                guidance={guidance}
-                decision={decision}
-                onDecision={handleDecision}
-                slug={slug}
-                variant="modified"
-              />
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Relationships section at bottom */}
-      {d.edges_removed?.length > 0 && (
-        <div className="pt-3 border-t border-line">
-          <h4 className="h-section mb-2 text-xs font-bold uppercase tracking-wider text-bad">
-            Relationships Missing from Current Model
-          </h4>
-          <ul className="space-y-2 text-xs">
-            {d.edges_removed.map((e, i) => {
-              const ed = describeEdgeChange(e, 'removed', impactCtx)
-              return (
-                <li key={i} className="rounded-xl border border-bad/30 bg-bad/5 p-3 space-y-1.5">
-                  <div className="font-mono text-[11px]">
-                    <span className="text-ink font-semibold">{ed.sourceName}</span>
-                    <span className="text-bad font-bold mx-1.5">——[{e.label}]——✕</span>
-                    <span className="text-ink font-semibold">{ed.targetName}</span>
-                  </div>
-                  <p className="text-[11px] text-ink leading-relaxed">
-                    <span className="font-semibold text-bad">Business Impact:</span> {ed.impact}
-                  </p>
-                  {ed.suggestion && (
-                    <p className="text-[11px] text-ink leading-relaxed">
-                      <span className="font-semibold text-ink">Suggestion:</span> {ed.suggestion}
-                    </p>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      )}
-
-      {d.edges_modified?.length > 0 && (
-        <div className="pt-3 border-t border-line">
-          <h4 className="h-section mb-2 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-            Relationships Relabelled
-          </h4>
-          <ul className="space-y-2 text-xs">
-            {d.edges_modified.map((e, i) => {
-              const ed = describeEdgeChange(e, 'modified', impactCtx)
-              return (
-                <li key={i} className="rounded-xl border border-amber-500/30 bg-amber-50/15 dark:bg-amber-950/20 p-3 space-y-1.5">
-                  <div className="font-mono text-[11px]">
-                    <span className="text-ink font-semibold">{ed.sourceName}</span>
-                    <span className="text-amber-600 dark:text-amber-400 font-bold mx-1.5">
-                      ——[{e.from} → {e.to}]——►
-                    </span>
-                    <span className="text-ink font-semibold">{ed.targetName}</span>
-                  </div>
-                  <p className="text-[11px] text-ink leading-relaxed">
-                    <span className="font-semibold text-ink">Business Impact:</span> {ed.impact}
-                  </p>
-                  {ed.suggestion && (
-                    <p className="text-[11px] text-ink leading-relaxed">
-                      <span className="font-semibold text-ink">Suggestion:</span> {ed.suggestion}
-                    </p>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      )}
-
-      {d.edges_added?.length > 0 && (
-        <div className="pt-3 border-t border-line">
-          <h4 className="h-section mb-2 text-xs font-bold uppercase tracking-wider text-ink">Relationships added</h4>
-          <ul className="space-y-1.5 text-xs">
-            {d.edges_added.map((e, i) => (
-              <li key={i} className="rounded-lg border border-line bg-surface2/30 p-2 font-mono text-[11px]">
-                <span className="text-ink font-semibold">{e.source_name || e.source}</span>
-                <span className="text-[#10b981] font-bold mx-1.5">——[{e.label}]——►</span>
-                <span className="text-ink font-semibold">{e.target_name || e.target}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  )
-}
-
 export default function Finalize() {
+  const { readOnly } = useWorkspaceAccess() // published by someone else: explore only
   const { slug } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -727,6 +116,8 @@ export default function Finalize() {
   const cleanSlug = (slug || '').replace(/_/g, '-').replace(/\s+/g, '-').toLowerCase()
   const domainKey = SLUG_TO_DOM[cleanSlug] || 'f1'
   const domainMeta = DOMMETA[domainKey] || DOMMETA.f1
+  useScopeSync(slug)
+  const allModels = searchParams.get('scope') === 'all' // "All Models": the whole Finance Knowledge Graph, not one sub-domain
 
   const wfParam = searchParams.get('wf') || (slug ? sessionStorage.getItem(`afx_active_wf_${slug}`) : null)
   const modelParam = searchParams.get('model') || (slug ? sessionStorage.getItem(`afx_active_model_${slug}`) : null)
@@ -773,6 +164,7 @@ export default function Finalize() {
 
   const [wsReview, setWsReview] = useState(null)
   const [wsReviewLoading, setWsReviewLoading] = useState(true)
+  const [wsReviewFailed, setWsReviewFailed] = useState(false)
 
   const activeModelName = useMemo(() => {
     return (
@@ -786,6 +178,7 @@ export default function Finalize() {
 
   const loadWorkspaceReview = useCallback(() => {
     setWsReviewLoading(true)
+    setWsReviewFailed(false)
     domains
       .workspaceReview(activeModelName)
       .then((data) => {
@@ -796,6 +189,7 @@ export default function Finalize() {
       })
       .catch((err) => {
         console.warn('Workspace review fetch notice:', err)
+        setWsReviewFailed(true)
       })
       .finally(() => {
         setWsReviewLoading(false)
@@ -888,11 +282,12 @@ export default function Finalize() {
   }, [range, slug]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const workedDomainKeys = useMemo(() => {
+    if (allModels || wsReview?.scope === 'all') return ORDER // every cluster is active; nothing is dimmed to the anchor sub-domain
     if (wsReview?.worked_domain_keys && wsReview.worked_domain_keys.length > 0) {
       return wsReview.worked_domain_keys
     }
     return domainKey ? [domainKey] : ['f1']
-  }, [wsReview, domainKey])
+  }, [wsReview, domainKey, allModels])
 
   const workedDomainsList = useMemo(() => {
     return wsReview?.worked_domains || []
@@ -916,7 +311,7 @@ export default function Finalize() {
       // Only keep nodes belonging to the current domain and spine
       const filteredNodes = sourceGraph.nodes.filter((n) => {
         const nd = String(n.group_key || n.d || '').toLowerCase()
-        return nd === dKey || nd === 'spine' || n.origin === 'custom' || n.origin === 'user' || n.role === 'client'
+        return allModels || nd === dKey || nd === 'spine' || n.origin === 'custom' || n.origin === 'user' || n.role === 'client'
       })
       const nodeKeySet = new Set(filteredNodes.map((n) => String(n.key || n.id)))
       const filteredEdges = (sourceGraph.edges || []).filter(
@@ -942,7 +337,7 @@ export default function Finalize() {
       })),
       edges: [],
     }
-  }, [fin.data?.graph, g.data, domainKey])
+  }, [fin.data?.graph, g.data, domainKey, allModels])
 
   const effectiveDisplayGraph = useMemo(() => {
     const raw = wsReview?.graph?.nodes?.length > 0 ? wsReview.graph : effectiveBaseGraph
@@ -957,9 +352,8 @@ export default function Finalize() {
     wsReviewLoading ||
     wf.loading ||
     g.loading ||
-    updatingGraph ||
-    (effectiveDisplayGraph.nodes.length === 0 && !wsReview)
-  )
+    updatingGraph
+  ) // a failed request ends the spinner (see wsReviewFailed); it never waits on data that is not coming
 
   const d = useMemo(() => {
     if (fin.data) return fin.data
@@ -1062,6 +456,7 @@ export default function Finalize() {
     }
 
     const qStr = qs.toString() ? `?${qs.toString()}` : ''
+    rememberScope(activeModelName, targetSlug) // an explicit pick of that sub-domain
     navigate(`/finance/${targetSlug}${qStr}`)
   }, [activeModelName, navigate])
 
@@ -1076,7 +471,7 @@ export default function Finalize() {
       await graphs.finalize(slug, { confirm: true, acknowledge_warnings: ack }).catch((err) => {
         console.warn('Backend finalize notice:', err)
       })
-      toast.success('Workspace Digital Twin finalized & governed! Enterprise workflow complete.')
+      toast.success('Workspace Knowledge Graph finalized & governed! Enterprise workflow complete.')
       setDlg(null)
       updateDomainWorkflow(slug, { isFinalized: true })
       window.dispatchEvent(new CustomEvent('afx_journey_refresh'))
@@ -1126,6 +521,7 @@ export default function Finalize() {
   }, [searchParams, slug])
 
   const performAutoSave = useCallback((modelNameOverride) => {
+    if (readOnly) return // published by someone else: never write a copy under this account
     try {
       const modelName = modelNameOverride || activeWorkspaceName || sessionStorage.getItem('afx_current_workspace') || sessionStorage.getItem('afx_active_model_name') || (d?.name ? `${d.name} Model` : 'Workspace Model')
       const now = new Date()
@@ -1161,7 +557,7 @@ export default function Finalize() {
     } catch (e) {
       console.warn('Finalize auto-save execution error:', e)
     }
-  }, [activeWorkspaceName, d?.name, slug, graphDataWithGaps.nodes, graphDataWithGaps.edges, searchParams])
+  }, [activeWorkspaceName, d?.name, slug, graphDataWithGaps.nodes, graphDataWithGaps.edges, searchParams, readOnly])
 
   useEffect(() => {
     if (!graphDataWithGaps.nodes?.length) return
@@ -1242,24 +638,26 @@ export default function Finalize() {
     }
   }
 
+  // Step 5 is only entered after choosing which ontology it starts from
+  const [templateDlg, setTemplateDlg] = useState(false)
+  useEffect(() => {
+    const ask = (e) => {
+      e.preventDefault()
+      setTemplateDlg(true)
+    }
+    window.addEventListener('afx_before_step5', ask)
+    return () => window.removeEventListener('afx_before_step5', ask)
+  }, [])
+
   const nextConfig = useMemo(() => {
     return {
-      label: 'Next: Finalize Twin',
-      onNext: () => {
-        navigate(`/finance/${slug}/twin${wsQuery}`)
-      },
+      label: 'Next: Finalize Knowledge Graph',
+      onNext: () => setTemplateDlg(true),
     }
-  }, [slug, navigate, wsQuery])
+  }, [])
 
-  const backToBusinessUrl = useMemo(() => {
-    const curModel = searchParams.get('model') || (slug ? sessionStorage.getItem(`afx_active_model_${slug}`) : null) || sessionStorage.getItem('afx_current_workspace')
-    const curWf = searchParams.get('wf') || (slug ? sessionStorage.getItem(`afx_active_wf_${slug}`) : null)
-    const qs = new URLSearchParams()
-    if (curModel) qs.set('model', curModel)
-    if (curWf) qs.set('wf', curWf)
-    const qStr = qs.toString()
-    return qStr ? `/finance/${slug}?${qStr}` : `/finance/${slug}`
-  }, [searchParams, slug])
+  // same source as the top stepper: the workspace's remembered scope ('all' or the chosen sub-domain), never the first sub-domain
+  const backToBusinessUrl = useMemo(() => stageUrl('business', { model: searchParams.get('model') || undefined, currentSlug: slug }), [searchParams, slug])
 
   return (
     <Layout
@@ -1295,7 +693,18 @@ export default function Finalize() {
             </div>
 
             {/* Worked Domains Badges */}
-            {workedDomainsList && workedDomainsList.length > 0 ? (
+            {allModels || wsReview?.scope === 'all' ? (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-xs text-muted font-bold mr-0.5 hidden md:inline">Worked Domains:</span>
+                <span
+                  data-testid="worked-all-models"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border shadow-2xs"
+                  style={{ backgroundColor: '#0ea5e918', color: '#0ea5e9', borderColor: '#0ea5e940' }}
+                >
+                  All Models
+                </span>
+              </div>
+            ) : workedDomainsList && workedDomainsList.length > 0 ? (
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-xs text-muted font-bold mr-0.5 hidden md:inline">Worked Domains:</span>
                 {workedDomainsList.map((wd) => (
@@ -1344,6 +753,7 @@ export default function Finalize() {
 
           {/* Action Buttons: Edit Model & Save As buttons */}
           <div className="flex items-center gap-2 shrink-0">
+            {!readOnly && (
             <button
               type="button"
               onClick={handleEditModel}
@@ -1353,6 +763,7 @@ export default function Finalize() {
               <Edit3 size={14} className="text-brand" />
               <span>Edit Model</span>
             </button>
+            )}
           </div>
         </div>
       </div>
@@ -1373,6 +784,13 @@ export default function Finalize() {
             onBackgroundClick={() => setDomainTooltip(null)}
             className="w-full h-full"
           />
+
+          {wsReviewFailed && !isGraphLoading && (
+            <div role="alert" data-testid="graph-load-failed" className="absolute inset-x-0 top-3 z-30 mx-auto w-fit max-w-[90%] rounded-xl border border-bad/40 bg-surface px-4 py-2 text-xs text-ink shadow-card">
+              Could not load the knowledge graph.{' '}
+              <button type="button" onClick={loadWorkspaceReview} className="font-semibold text-brand underline cursor-pointer">Retry</button>
+            </div>
+          )}
 
           {/* Centered Knowledge Graph Loader (Matches 1st Screenshot) */}
           {isGraphLoading && (
@@ -1616,7 +1034,7 @@ export default function Finalize() {
                           </div>
                           <div>
                             <span>Architecture Role: </span>
-                            <b className="text-[#10b981]">Governed Digital Twin Component</b>
+                            <b className="text-[#10b981]">Governed Knowledge Graph Component</b>
                           </div>
                         </div>
                       </div>
@@ -1653,32 +1071,8 @@ export default function Finalize() {
           </div>
         )}
 
-        {/* Version Comparison Section */}
-        <section className="card p-4 border border-line mt-6 mb-8">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-semibold text-sm text-ink">Compare Versions</h2>
-            <span className="inline-flex items-center rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink shadow-2xs">
-              Baseline Enterprise Ontology
-            </span>
-            <span className="text-xs font-semibold text-ink px-0.5">vs</span>
-            <span className="inline-flex items-center rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink shadow-2xs">
-              Current Workspace {activeModelName ? `(${activeModelName.replace(/_/g, ' ')})` : ''}
-            </span>
-          </div>
-          {cmp ? (
-            <>
-              <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
-                <Stat label="entities added" v={cmp.counts?.nodes_added ?? 0} tone="text-ok" />
-                <Stat label="entities modified" v={cmp.counts?.nodes_modified ?? 0} tone="text-warn" />
-                <Stat label="entities removed" v={cmp.counts?.nodes_removed ?? 0} tone="text-bad" />
-                <Stat label="links added" v={cmp.counts?.edges_added ?? 0} tone="text-ok" />
-                <Stat label="links relabelled" v={cmp.counts?.edges_modified ?? 0} />
-                <Stat label="links removed" v={cmp.counts?.edges_removed ?? 0} tone="text-bad" />
-              </div>
-              <DiffLists d={cmp} domainName={domainName} slug={slug} graph={effectiveDisplayGraph} history={wsReview?.history || d?.history || []} />
-            </>
-          ) : <Loading className="!p-4" />}
-        </section>
+        {/* Step 4: Business Input vs Data Input */}
+        <OntologyComparison model={activeModelName} domain={domainName} />
 
         {/* Change History Section */}
         {/* <section className="card p-4 border border-line">
@@ -1725,6 +1119,13 @@ export default function Finalize() {
           Re-opening unlocks this ontology for chatbot customization. Your uploaded business telemetry files will be safely preserved so you can re-run gap analysis after refining your model.
         </p>
       </ConfirmDialog>
+
+      <BaseTemplateDialog
+        open={templateDlg}
+        model={activeModelName}
+        onCancel={() => setTemplateDlg(false)}
+        onContinue={() => navigate(`/finance/${slug}/twin${wsQuery}`)}
+      />
 
       {/* Save As In-Window Modal */}
       <SaveAsModal

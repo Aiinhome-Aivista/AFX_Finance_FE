@@ -5,8 +5,11 @@ import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
 import ChevronTracker from './ChevronTracker'
 import DomainJourneyTracker from './DomainJourneyTracker'
+import useWorkspaceAccess from '../../lib/useWorkspaceAccess'
+import useWorkspaceCompany from '../../lib/useWorkspaceCompany'
+import ClientProfileModal from '../company/ClientProfileModal'
 
-export default function Layout({ children, wide, headerAction, onNext, nextLabel, hideWorkflowBar, hideNext, fullBleed }) {
+export default function Layout({ children, wide, headerAction, onNext, nextLabel, hideWorkflowBar, hideNext, showNext, fullBleed }) {
   const { user, isAnalyst, logout } = useAuth()
   const { theme, toggle } = useTheme()
   const nav = useNavigate()
@@ -27,12 +30,18 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
   useEffect(() => {
     setProfileMenuOpen(false)
   }, [loc.pathname])
+  const access = useWorkspaceAccess()
+  const company = useWorkspaceCompany() // own vs client Company Profile of the open workspace
+  const [clientProfileOpen, setClientProfileOpen] = useState(false)
+  const inWorkflow = loc.pathname.startsWith('/finance') && !loc.pathname.startsWith('/finance/models') // a workspace is open
   const roleLabel = isAnalyst ? 'Data Analyst' : 'Data Architect'
   const isArchitecturePage = loc.pathname.startsWith('/cicd') || loc.pathname.startsWith('/security')
   const isModelSelectionPage = hideWorkflowBar || loc.pathname === '/apps' || isArchitecturePage
   const isLandingOrOverview = loc.pathname === '/finance' || loc.pathname === '/finance/'
   const isFinalStep = hideNext || loc.pathname.endsWith('/twin') || isLandingOrOverview || isArchitecturePage
-  const shouldHideNext = isFinalStep
+  // a published workspace of someone else is explore-only: no Finalize / Publish action
+  // showNext lets the Template (landing) page offer a Next button even though that path is normally a no-Next page
+  const shouldHideNext = (isFinalStep && !(showNext && !hideNext && isLandingOrOverview && !loc.pathname.endsWith('/twin') && !isArchitecturePage)) || (access.readOnly && /finali[sz]e|publish/i.test(nextLabel || ''))
 
   const isWorkspaceSelectionPage =
     hideWorkflowBar ||
@@ -71,6 +80,7 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
       const qs = new URLSearchParams()
       if (curWf) qs.set('wf', curWf)
       if (curModel) qs.set('model', curModel)
+      if (sp.get('scope') === 'all') qs.set('scope', 'all') // the combined "All Models" context travels with the user
       const qStr = qs.toString() ? `?${qs.toString()}` : ''
 
       if (parts[2] === 'twin') {
@@ -86,7 +96,7 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
         return
       }
       // Business Input -> Data Input
-      nav(`/finance/${slug}?mode=upload${curWf ? `&wf=${curWf}` : ''}${curModel ? `&model=${encodeURIComponent(curModel)}` : ''}`)
+      nav(`/finance/${slug}?mode=upload${curWf ? `&wf=${curWf}` : ''}${curModel ? `&model=${encodeURIComponent(curModel)}` : ''}${sp.get('scope') === 'all' ? '&scope=all' : ''}`)
       return
     }
 
@@ -100,7 +110,7 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
         <div className={`flex h-16 items-center justify-between gap-3 px-3 sm:px-6 ${fullBleed ? 'w-full max-w-full' : wide ? 'mx-auto max-w-[1850px]' : 'mx-auto max-w-6xl'}`}>
           {/* Brand Logo & Name */}
           <Link
-            to={isAnalyst ? '/finance' : '/apps'}
+            to={isAnalyst ? '/finance/models' : '/apps'}
             className="flex items-center gap-2.5 font-semibold shrink-0 group focus:outline-none"
           >
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#10b981] text-[#141821] shadow-sm shadow-[#10b981]/30 transition-transform group-hover:scale-105">
@@ -184,6 +194,30 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
                     </div>
                     <p className="text-[11px] text-muted truncate">{user?.email || 'Authenticated Session'}</p>
                   </div>
+
+                  {!isAnalyst && (
+                    <div className="px-1 pb-1 mb-1 border-b border-line">
+                      {inWorkflow && company.mode === 'client' ? (
+                        <button
+                          type="button"
+                          onClick={() => { setProfileMenuOpen(false); setClientProfileOpen(true) }}
+                          className="flex w-full items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-ink hover:bg-surface2 transition cursor-pointer"
+                        >
+                          <User size={13} className="text-[#10b981]" />
+                          <span>Client's Company Profile</span>
+                        </button>
+                      ) : (
+                        <Link
+                          to="/company-profile"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-ink hover:bg-surface2 transition"
+                        >
+                          <User size={13} className="text-[#10b981]" />
+                          <span>Own Company Profile</span>
+                        </Link>
+                      )}
+                    </div>
+                  )}
 
                   {/* Engineering & Architecture Plans */}
                   <div className="px-1 py-1">
@@ -279,6 +313,7 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
         {children}
         {shouldShowJourneyTracker && <DomainJourneyTracker />}
       </main>
+      {clientProfileOpen && <ClientProfileModal profile={company.profile} workspaceName={company.workspaceName} onClose={() => setClientProfileOpen(false)} />}
     </div>
   )
 }

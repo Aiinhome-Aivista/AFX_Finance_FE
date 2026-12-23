@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, FolderKanban, Plus, ShieldCheck, Sparkles, Trash2, CheckCircle2, X, AlertTriangle } from 'lucide-react'
 import Layout from '../components/common/Layout'
 import ConfirmDialog from '../components/common/ConfirmDialog'
@@ -7,7 +7,9 @@ import { Loading, Spinner } from '../components/common/States'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { domains } from '../api'
-import { useGenieState } from '../genie/GenieProvider' // [GENIE | 2026-12-08 17:10 IST]
+import ProfileFields, { profilePayload, useProfileState } from '../components/company/ProfileFields'
+import { INCOMPLETE_FORM_MSG, INCOMPLETE_MEMBER_MSG, formProblem, isProfileComplete } from '../lib/companyProfile'
+import { useGenie, useGenieState } from '../genie/GenieProvider' // [GENIE | 2026-12-08 17:10 IST]
 
 const sortModelsByRecent = (list) => {
   return [...(list || [])]
@@ -21,7 +23,8 @@ const sortModelsByRecent = (list) => {
 
 export default function FinanceWorkspaceSelection() {
   const nav = useNavigate()
-  const { isAnalyst } = useAuth()
+  const loc = useLocation()
+  const { isAnalyst, user } = useAuth()
   const toast = useToast()
 
   // 1. My Finance Workspaces: Populated directly from backend database API
@@ -272,6 +275,13 @@ export default function FinanceWorkspaceSelection() {
   }, [selectedPublishedModel, selectedMyModel])
 
   const [newModalOpen, setNewModalOpen] = useState(false)
+  // 'choose' -> (consultant only) 'client' -> 'name'. Members skip straight to the name once their profile is complete.
+  const [wsStep, setWsStep] = useState('choose')
+  const [orgType, setOrgType] = useState('member')
+  const [clientProfile, setClientProfile] = useState(null)
+  const orgTypeState = orgType
+  const clientProfileState = clientProfile
+  const [wsNotice, setWsNotice] = useState('')
   const [newWorkspaceInput, setNewWorkspaceInput] = useState('')
 
   const allExistingNames = useMemo(() => {
@@ -301,13 +311,59 @@ export default function FinanceWorkspaceSelection() {
     const month = now.toLocaleString('default', { month: 'short' })
     const day = now.getDate()
     setNewWorkspaceInput(`Workspace_${day}_${month}`)
+    setWsStep('choose')
+    setOrgType('member')
+    setClientProfile(null)
+    setWsNotice('')
     setNewModalOpen(true)
   }
 
-  const handleCreateNewWorkspace = async (e) => {
+  // The workspace name is generated (Workspace_<day>_<Mon>, then _2, _3 ... when taken): there is no naming screen.
+  const autoName = () => {
+    const now = new Date()
+    const base = `Workspace_${now.getDate()}_${now.toLocaleString('default', { month: 'short' })}`
+    const taken = (n) => [...allExistingNames].some((x) => x === n.toLowerCase() || x.replace(/_+/g, ' ') === n.toLowerCase().replace(/_+/g, ' '))
+    let name = base
+    for (let i = 2; taken(name); i += 1) name = `${base}_${i}`
+    return name
+  }
+
+  const chooseMember = () => {
+    if (!isProfileComplete(user?.company_profile)) {
+      // Blocked: send them to finish their own Company Profile, then back here.
+      setNewModalOpen(false)
+      toast.error(INCOMPLETE_MEMBER_MSG)
+      nav('/company-profile', { state: { returnTo: loc.pathname + loc.search, notice: INCOMPLETE_MEMBER_MSG } })
+      return
+    }
+    setOrgType('member')
+    setWsNotice('')
+    handleCreateNewWorkspace(null, { orgType: 'member', name: autoName() })
+  }
+
+  const chooseConsultant = () => {
+    setOrgType('consultant')
+    setWsNotice('')
+    setWsStep('client')
+  }
+
+  const handleCreateNewWorkspace = async (e, over = {}) => {
     e?.preventDefault()
-    const cleanName = (newWorkspaceInput || '').trim()
+    const orgType = over.orgType ?? orgTypeState
+    const clientProfile = over.clientProfile ?? clientProfileState
+    const cleanName = (over.name ?? newWorkspaceInput ?? '').trim()
     if (!cleanName || isCreatingWorkspace) return
+    const isDuplicateName = allExistingNames.has(cleanName.toLowerCase())
+
+    if (orgType === 'consultant' && !isProfileComplete(clientProfile)) {
+      setWsStep('client')
+      setWsNotice(INCOMPLETE_FORM_MSG)
+      return
+    }
+    if (orgType === 'member' && !isProfileComplete(user?.company_profile)) {
+      chooseMember()
+      return
+    }
 
     if (isDuplicateName) {
       toast.error(`A workspace named "${cleanName}" already exists. Please choose a different name.`)
@@ -320,6 +376,8 @@ export default function FinanceWorkspaceSelection() {
       const res = await domains.saveCustomModel({
         name: cleanName,
         check_duplicate: true,
+        org_type: orgType,
+        ...(orgType === 'consultant' ? { client_company_profile: clientProfile } : {}),
         slug: 'planning-budgeting-forecasting',
         domainName: 'Planning, Budgeting & Forecasting',
         savedAt: new Date().toISOString(),
@@ -355,7 +413,7 @@ export default function FinanceWorkspaceSelection() {
       toast.success(`Workspace "${cleanName}" created and registered in database!`)
 
       const targetUrl = `/finance?model=${encodeURIComponent(cleanName)}`
-      nav(targetUrl, { replace: true })
+      nav(targetUrl, { replace: true, state: { generateKg0: true } })
     } catch (err) {
       toast.error('Failed creating workspace in database: ' + (err.message || String(err)))
     } finally {
@@ -366,11 +424,26 @@ export default function FinanceWorkspaceSelection() {
   // [GENIE | 2026-12-08 17:10 IST, fixed 2026-12-08 17:35 IST] must run BEFORE the `if (loading) return` below —
   // a hook after an early return changes the hook count between renders and crashes the page (blank screen).
   // Tell the Genie assistant what is on screen and what the user has picked
+  const genie = useGenie()
+  const profileComplete = isProfileComplete(user?.company_profile)
+  const goToProfile = () => nav('/company-profile', { state: { returnTo: loc.pathname + loc.search, notice: INCOMPLETE_MEMBER_MSG } })
   useGenieState('workspace-selection', {
     myCount: savedModels.length,
     publishedCount: publishedModels.length,
+    profileComplete,
     selected: selectedTargetModel ? String(selectedTargetModel.name || selectedTargetModel).replace(/_/g, ' ') : null,
     newModalOpen,
+  }, {
+    goToProfile,
+    // Genie asked to create a workspace: same guard as the button. Blocked + automatic redirect if the profile is incomplete.
+    createWorkspace: () => {
+      if (isProfileComplete(user?.company_profile)) {
+        handleOpenNewModal()
+        return
+      }
+      genie?.record({ type: 'blocked' })
+      setTimeout(goToProfile, 1800) // long enough to read Genie's message
+    },
   })
 
   if (loading) {
@@ -519,7 +592,10 @@ export default function FinanceWorkspaceSelection() {
                           Domain: {(m.domainName || m.slug?.replace(/-/g, ' ') || '').replace(/\s*[·-]\s*Governed Architecture/i, '')}
                         </p> */}
                         <div className="mt-3 flex items-center justify-between text-[11px] text-mute pt-2 border-t border-line/40">
-                          <span>Published on {m.publishedAt ? new Date(m.publishedAt).toLocaleDateString() : 'Recent'}</span>
+                          <span>
+                            {m.created_by_name && <>Created by <strong className="text-ink" data-testid="published-author">{m.is_mine ? 'You' : m.created_by_name}</strong> · </>}
+                            Published on {m.publishedAt ? new Date(m.publishedAt).toLocaleDateString() : 'Recent'}
+                          </span>
                           <span className="text-[#10b981] font-semibold">Explore Digital Twin →</span>
                         </div>
                       </div>
@@ -682,7 +758,10 @@ export default function FinanceWorkspaceSelection() {
                           </div>
                         </div>
                         <div className="mt-3 flex items-center justify-between text-[11px] text-mute pt-2 border-t border-line/40">
-                          <span>Published on {m.publishedAt ? new Date(m.publishedAt).toLocaleDateString() : 'Recent'}</span>
+                          <span>
+                            {m.created_by_name && <>Created by <strong className="text-ink" data-testid="published-author">{m.is_mine ? 'You' : m.created_by_name}</strong> · </>}
+                            Published on {m.publishedAt ? new Date(m.publishedAt).toLocaleDateString() : 'Recent'}
+                          </span>
                           <span className="text-[#10b981] font-semibold">Explore Digital Twin →</span>
                         </div>
                       </div>
@@ -763,7 +842,7 @@ export default function FinanceWorkspaceSelection() {
           role="dialog"
           aria-modal="true"
         >
-          <div className="relative w-full max-w-md rounded-2xl border border-line bg-surface p-5 sm:p-6 shadow-2xl transition-all">
+          <div className={`relative w-full ${wsStep === 'client' ? 'max-w-4xl max-h-[90vh] overflow-y-auto' : 'max-w-md'} rounded-2xl border border-line bg-surface p-5 sm:p-6 shadow-2xl transition-all`}>
             <button
               type="button"
               onClick={() => setNewModalOpen(false)}
@@ -780,61 +859,63 @@ export default function FinanceWorkspaceSelection() {
                 <p className="text-xs text-muted">A dedicated workspace container for all your finance domains</p>
               </div>
             </div>
-            <form onSubmit={handleCreateNewWorkspace} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1.5">
-                  Workspace Name
-                </label>
-                <input
-                  type="text"
-                  value={newWorkspaceInput}
-                  onChange={(e) => setNewWorkspaceInput(e.target.value)}
-                  placeholder="e.g. 23 Nov WS 1"
-                  data-genie="new-workspace-name"
-                  autoFocus
-                  className={`w-full rounded-xl border bg-surface2 px-3.5 py-2 text-sm text-ink font-medium focus:outline-none focus:ring-1 ${
-                    isDuplicateName
-                      ? 'border-rose-500 text-rose-600 dark:text-rose-400 focus:border-rose-500 focus:ring-rose-500'
-                      : 'border-line focus:border-brand focus:ring-brand'
-                  }`}
-                />
-                {isDuplicateName && (
-                  <p className="mt-1.5 text-xs font-semibold text-rose-500 flex items-center gap-1.5">
-                    <AlertTriangle size={13} />
-                    <span>A workspace with this name already exists. Please choose a different name.</span>
-                  </p>
-                )}
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setNewModalOpen(false)}
-                  className="btn-ghost px-4 py-2 text-xs font-semibold rounded-xl cursor-pointer"
-                >
-                  Cancel
+            {wsStep === 'choose' && (
+              <div className="mt-4 space-y-3" data-testid="org-type-step">
+                <p className="text-xs font-semibold text-ink">Who is this workspace for?</p>
+                <button type="button" onClick={chooseMember} data-genie="org-member"
+                  className="w-full rounded-xl border border-line bg-surface2 px-4 py-3 text-left text-sm font-semibold text-ink hover:border-emerald-500 cursor-pointer">
+                  Are you a member of this organization?
+                  <span className="block text-xs font-normal text-muted">Uses your own Company Profile.</span>
                 </button>
-                <button
-                  type="submit"
-                  disabled={!trimmedNewName || isCreatingWorkspace || isDuplicateName}
-                  className="btn-primary px-4 py-2 text-xs font-semibold rounded-xl flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                >
-                  {isCreatingWorkspace ? (
-                    <>
-                      <Spinner size={14} />
-                      <span>Creating in DB...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus size={14} />
-                      <span>Create Workspace</span>
-                    </>
-                  )}
+                <button type="button" onClick={chooseConsultant} data-genie="org-consultant"
+                  className="w-full rounded-xl border border-line bg-surface2 px-4 py-3 text-left text-sm font-semibold text-ink hover:border-emerald-500 cursor-pointer">
+                  Are you a consultant to a different organization?
+                  <span className="block text-xs font-normal text-muted">You will enter the client's Company Profile.</span>
                 </button>
               </div>
-            </form>
+            )}
+            {wsStep === 'client' && (
+              <ClientProfileStep
+                initial={clientProfile}
+                onBack={() => setWsStep('choose')}
+                onContinue={(payload) => { setClientProfile(payload); setWsNotice(''); handleCreateNewWorkspace(null, { orgType: 'consultant', clientProfile: payload, name: autoName() }) }}
+                notice={wsNotice}
+              />
+            )}
+            {isCreatingWorkspace && (
+              <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-ink" role="status" data-testid="workspace-creating">
+                <Spinner size={14} />
+                <span>Creating your workspace and reading the company's annual report…</span>
+              </div>
+            )}
           </div>
         </div>
       )}
     </Layout>
+  )
+}
+
+/** The client organisation's Company Profile, entered by a consultant. Same strict completeness rule as the form. */
+function ClientProfileStep({ initial, onBack, onContinue, notice }) {
+  const state = useProfileState(initial || {})
+  const [error, setError] = useState(notice || '')
+  const next = () => {
+    const problem = formProblem(state.form, state.drivers, state.adoption)
+    if (problem) {
+      setError(problem)
+      return
+    }
+    onContinue(profilePayload(state))
+  }
+  return (
+    <div className="mt-4 space-y-4" data-testid="client-profile-step">
+      <p className="text-xs text-muted">Enter the client organisation's Company Profile. All fields are required.</p>
+      <ProfileFields state={state} showValue={false} />
+      {error && <p role="alert" className="text-xs font-semibold text-rose-500">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onBack} className="btn-ghost px-4 py-2 text-xs font-semibold rounded-xl cursor-pointer">Back</button>
+        <button type="button" onClick={next} className="btn-primary px-4 py-2 text-xs font-semibold rounded-xl cursor-pointer">Continue</button>
+      </div>
+    </div>
   )
 }

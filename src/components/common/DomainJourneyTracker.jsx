@@ -18,6 +18,7 @@ import {
   User
 } from 'lucide-react'
 import { domains } from '../../api'
+import JourneyActivityLog from './JourneyActivityLog'
 import { useAuth } from '../../context/AuthContext'
 
 function formatBytes(bytes, decimals = 1) {
@@ -55,7 +56,10 @@ export default function DomainJourneyTracker({ className = '' }) {
   const [journeyData, setJourneyData] = useState([])
   const [journeyLoading, setJourneyLoading] = useState(false)
   const [workspaceName, setWorkspaceName] = useState(null)
-  const [activeModalItem, setActiveModalItem] = useState(null)
+  const [activeSlug, setActiveSlug] = useState(null)
+  // looked up in the latest data, so an open modal updates as soon as anything happens in the workspace
+  const activeModalItem = activeSlug ? journeyData.find((j) => j.domain_slug === activeSlug) || null : null
+  const setActiveModalItem = (item) => setActiveSlug(item ? item.domain_slug : null)
 
   const activeWorkspaceName = useMemo(() => {
     const raw =
@@ -99,14 +103,17 @@ export default function DomainJourneyTracker({ className = '' }) {
   useEffect(() => {
     const handleRefresh = () => loadJourney()
     window.addEventListener('afx_journey_refresh', handleRefresh)
-    // window.addEventListener('focus', handleRefresh)
-    // const interval = setInterval(handleRefresh, 6000)
+    window.addEventListener('focus', handleRefresh)
     return () => {
       window.removeEventListener('afx_journey_refresh', handleRefresh)
-      // window.removeEventListener('focus', handleRefresh)
-      // clearInterval(interval)
+      window.removeEventListener('focus', handleRefresh)
     }
   }, [loadJourney])
+
+  // every page change shows the latest state (the card sits at the bottom of every workflow page)
+  useEffect(() => {
+    loadJourney()
+  }, [location.pathname, location.search]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isAnalyst || isExcludedPage) return null
 
@@ -147,14 +154,23 @@ export default function DomainJourneyTracker({ className = '' }) {
           <div className="flex flex-col gap-3">
             {journeyData.map((item) => {
               const summaryDetails = []
-              if (item.checkpoint_key === 'finalized') {
-                summaryDetails.push('Model finalized & published into governed twin')
+              if (item.status_text) {
+                summaryDetails.push(item.status_text)
+              } else if (item.checkpoint_key === 'finalized') {
+                summaryDetails.push('Model finalized & published into governed knowledge graph')
               }
-              if (item.files_count > 0) {
-                summaryDetails.push(`${item.files_count} dataset file${item.files_count > 1 ? 's' : ''} uploaded`)
+              {
+                // counted per page, never summed across Data Input and Finalize
+                const di = item.steps?.find((x) => x.key === 'data_input')?.files_count ?? item.files_count
+                const fz = item.steps?.find((x) => x.key === 'finalize')?.files_count || 0
+                if (di > 0) summaryDetails.push(`${di} file${di > 1 ? 's' : ''} uploaded on Data Input`)
+                if (fz > 0) summaryDetails.push(`${fz} file${fz > 1 ? 's' : ''} uploaded on Finalize`)
               }
               if (item.user_messages_count > 0) {
                 summaryDetails.push(`${item.user_messages_count} business answer${item.user_messages_count > 1 ? 's' : ''} captured`)
+              }
+              if (item.company_nodes_count > 0) {
+                summaryDetails.push(`${item.company_nodes_count} company-specific entities and ${item.company_links_count || 0} links from official research`)
               }
               if (item.proposals_count > 0) {
                 summaryDetails.push(`${item.proposals_count} change proposal${item.proposals_count > 1 ? 's' : ''}`)
@@ -244,161 +260,26 @@ export default function DomainJourneyTracker({ className = '' }) {
                 Completed Actions in this Domain
               </h4>
 
-              {/* Model Status */}
-              <div className="flex items-start gap-3 p-3.5 rounded-xl border border-line bg-surface2/30">
+              {/* Model Status: only "finalized" once Step 5 was really completed */}
+              <div className="flex items-start gap-3 p-3.5 rounded-xl border border-line bg-surface2/30" data-testid="journey-status">
                 <span className="mt-0.5 text-brand shrink-0">
                   <Sparkles size={16} />
                 </span>
                 <div>
                   <strong className="block font-semibold text-xs text-ink">Model Status</strong>
                   <span className="text-xs text-muted">
-                    {activeModalItem.checkpoint_key === 'finalized'
-                      ? 'Model finalized and published as a governed digital twin.'
-                      : 'Domain ontology customized and currently in active development.'}
+                    {activeModalItem.status_text ||
+                      (activeModalItem.is_finalized
+                        ? 'Model finalized and published as a governed knowledge graph.'
+                        : 'In Progress')}
                   </span>
                 </div>
               </div>
 
-              {/* Data & Telemetry Ingestion (Uploaded Files Section) */}
-              <div className="p-3.5 rounded-xl border border-line bg-surface2/30 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-sky-500 shrink-0">
-                      <Database size={16} />
-                    </span>
-                    <div>
-                      <strong className="block font-semibold text-xs text-ink">Data & Telemetry Ingestion</strong>
-                      <span className="text-[11px] text-muted">
-                        {activeModalItem.files_count > 0
-                          ? `${activeModalItem.files_count} dataset/spreadsheet file(s) uploaded and parsed.`
-                          : 'No external dataset files uploaded yet.'}
-                      </span>
-                    </div>
-                  </div>
-                  {activeModalItem.uploaded_files_list && activeModalItem.uploaded_files_list.length > 0 && (
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-semibold border border-sky-200 dark:border-sky-800">
-                      {activeModalItem.uploaded_files_list.length} file{activeModalItem.uploaded_files_list.length > 1 ? 's' : ''}
-                    </span>
-                  )}
-                </div>
-
-                {/* Uploaded Files Detailed List */}
-                {activeModalItem.uploaded_files_list && activeModalItem.uploaded_files_list.length > 0 && (
-                  <div className="mt-2 space-y-2 pt-2 border-t border-line/60">
-                    {activeModalItem.uploaded_files_list.map((f, idx) => (
-                      <div
-                        key={f.id || idx}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-line bg-surface hover:bg-surface2/60 transition text-xs"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {getFileIcon(f.ext || f.original_name?.split('.').pop())}
-                          <div className="min-w-0">
-                            <p className="font-semibold text-ink truncate text-xs" title={f.original_name}>
-                              {f.original_name}
-                            </p>
-                            <p className="text-[10px] text-muted flex items-center gap-2 mt-0.5">
-                              {f.size_bytes ? <span>{formatBytes(f.size_bytes)}</span> : null}
-                              {f.stage && <span className="capitalize">• {f.stage.replace(/_/g, ' ')}</span>}
-                              {f.created_at && (
-                                <span>
-                                  • {new Date(f.created_at).toLocaleDateString()}
-                                </span>
-                              )}
-                            </p>
-                          </div>
-                        </div>
-                        {f.status && (
-                          <span className="shrink-0 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-surface2 text-muted border border-line">
-                            {f.status}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Business Input Section */}
-              <div className="p-3.5 rounded-xl border border-line bg-surface2/30 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-indigo-500 shrink-0">
-                      <MessageSquare size={16} />
-                    </span>
-                    <div>
-                      <strong className="block font-semibold text-xs text-ink">Business Input</strong>
-                      <span className="text-[11px] text-muted">
-                        {activeModalItem.user_messages_count > 0
-                          ? `${activeModalItem.user_messages_count} answer(s) recorded in discovery.`
-                          : 'No business inputs submitted yet.'}
-                      </span>
-                    </div>
-                  </div>
-                  {activeModalItem.qa_list && activeModalItem.qa_list.filter((qa) => qa.answer && qa.answer.trim()).length > 0 && (
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200 dark:border-indigo-800">
-                      {activeModalItem.qa_list.filter((qa) => qa.answer && qa.answer.trim()).length} Q&A
-                    </span>
-                  )}
-                </div>
-
-                {/* Q&A Chat Conversation Thread (Only answered questions) */}
-                {activeModalItem.qa_list && activeModalItem.qa_list.filter((qa) => qa.answer && qa.answer.trim()).length > 0 && (
-                  <div className="mt-2 space-y-3 pt-3 border-t border-line/60">
-                    {activeModalItem.qa_list
-                      .filter((qa) => qa.answer && qa.answer.trim())
-                      .map((qa, idx) => (
-                        <div
-                          key={qa.id || idx}
-                          className="space-y-2.5"
-                        >
-                          {/* Question (Assistant message bubble) */}
-                          <div className="flex gap-2.5 items-start">
-                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-xl bg-surface2 text-brand border border-line text-xs font-semibold shadow-2xs">
-                              <Bot size={14} />
-                            </span>
-                            <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-brand/30 bg-brand/5 dark:bg-brand/10 px-3.5 py-2.5 text-xs sm:text-[13px] leading-relaxed shadow-2xs text-ink">
-                              <p className="whitespace-pre-wrap font-medium">
-                                {qa.question}
-                              </p>
-                            </div>
-                          </div>
-
-                          {/* Answer (User message bubble) */}
-                          <div className="flex gap-2.5 flex-row-reverse items-start">
-                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-xl bg-brand text-white shadow-brand/20 text-xs font-semibold shadow-2xs">
-                              <User size={14} />
-                            </span>
-                            <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-brand text-white px-3.5 py-2.5 text-xs sm:text-[13px] leading-relaxed shadow-2xs">
-                              <p className="whitespace-pre-wrap font-medium">
-                                {qa.answer}
-                              </p>
-                              {qa.answered_at && (
-                                <span className="block text-[10px] text-white/75 mt-1 text-right">
-                                  {new Date(qa.answered_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}{' '}
-                                  · {new Date(qa.answered_at).toLocaleDateString()}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Proposals Count if any */}
-              {activeModalItem.proposals_count > 0 && (
-                <div className="flex items-start gap-3 p-3.5 rounded-xl border border-line bg-surface2/30">
-                  <span className="mt-0.5 text-amber-500 shrink-0">
-                    <FileCheck size={16} />
-                  </span>
-                  <div>
-                    <strong className="block font-semibold text-xs text-ink">Change Proposals</strong>
-                    <span className="text-xs text-muted">
-                      {activeModalItem.proposals_count} structural change proposal(s) processed.
-                    </span>
-                  </div>
-                </div>
+              {activeModalItem.steps ? (
+                <JourneyActivityLog steps={activeModalItem.steps} />
+              ) : (
+                <p className="text-xs text-muted">The step-by-step log is not available for this workspace yet.</p>
               )}
             </div>
 

@@ -3,6 +3,8 @@ import ProtectedRoute from './components/common/ProtectedRoute'
 import { useAuth } from './context/AuthContext'
 import AuthPage from './pages/AuthPage'
 import AppSelect from './pages/AppSelect'
+import CompanyProfile from './pages/CompanyProfile'
+import { needsCompanyProfile } from './lib/companyProfile'
 import FinanceWorkspaceSelection from './pages/FinanceWorkspaceSelection'
 import FinanceLanding from './pages/FinanceLanding'
 import FmcgWorkspace from './pages/FmcgWorkspace'
@@ -23,6 +25,22 @@ const P = ({ children, allowedRoles, redirectTo }) => (
   </ProtectedRoute>
 )
 
+/** Evaluated when the route renders (not when App renders), so a Skip that sets the
+ *  sessionStorage flag and navigates here is seen immediately. */
+function AppsGate() {
+  const { user } = useAuth()
+  return needsCompanyProfile(user)
+    ? <Navigate to="/company-profile" replace state={{ onboarding: true }} />
+    : <AppSelect />
+}
+
+/** /finance is the Data Architect's workspace landing. Data Analysts go straight to the Finance Workspace list
+ *  (Published Workspaces): the grid of individual model cards is not shown to anyone any more. */
+function FinanceHome() {
+  const { isAnalyst } = useAuth()
+  return isAnalyst ? <Navigate to="/finance/models" replace /> : <FinanceLanding />
+}
+
 export default function App() {
   const { user } = useAuth()
   const fallback = user ? '/apps' : '/login'
@@ -35,7 +53,15 @@ export default function App() {
         path="/apps"
         element={
           <P allowedRoles={['data_architect', 'data_analyst']} redirectTo="/finance">
-            <AppSelect />
+            <AppsGate />
+          </P>
+        }
+      />
+      <Route
+        path="/company-profile"
+        element={
+          <P allowedRoles={['data_architect']} redirectTo="/finance">
+            <CompanyProfile />
           </P>
         }
       />
@@ -47,7 +73,7 @@ export default function App() {
           </P>
         }
       />
-      <Route path="/finance" element={<P><FinanceLanding /></P>} />
+      <Route path="/finance" element={<P><FinanceHome /></P>} />
       <Route
         path="/supply-chain"
         element={

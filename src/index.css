@@ -487,3 +487,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .genie-anim, .genie-anim *, .genie-launcher-enter { animation: none !important; }
 }
+
+/* benchmarks table: populated rows fade in when the loader is replaced */
+.bench-fade-in { animation: benchFadeIn .35s ease-out; }
+@keyframes benchFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bench-fade-in { animation: none; } }

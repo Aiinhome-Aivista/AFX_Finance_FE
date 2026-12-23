@@ -3,13 +3,18 @@
 // loading -> loaded re-render. A Genie hook placed after an early `return` blanked /finance/models.
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { DRIVERS } from '../lib/valueModel'
 import { GenieProvider } from './GenieProvider'
 import FinanceWorkspaceSelection from '../pages/FinanceWorkspaceSelection'
 
+const profile = {
+  company_name: 'Acme', company_nickname: 'ACM',
+  financials: { drivers: Object.fromEntries(DRIVERS.map((d) => [d.key, 5])) },
+}
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 1, role: 'data_architect' }, role: 'data_architect', isAnalyst: false, isArchitect: true, logout: vi.fn() }),
+  useAuth: () => ({ user: { id: 1, role: 'data_architect', company_profile: profile }, role: 'data_architect', isAnalyst: false, isArchitect: true, logout: vi.fn() }),
 }))
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
 vi.mock('../components/common/Layout', () => ({ default: ({ children }) => <div>{children}</div> }))
@@ -42,7 +47,10 @@ describe('pages with Genie', () => {
     expect(await screen.findByText('FY27 Plan')).toBeTruthy()
     expect(screen.getAllByText('New Workspace').length).toBeGreaterThan(0)
     // Genie got the published page state: the page auto-selects the most recent model -> next step is "Click Go"
-    expect(await screen.findByText(/You picked “FY27 Plan”/)).toBeTruthy()
+    // (the panel is closed by default; opening it shows the page Genie is watching)
+    fireEvent.pointerDown(screen.getByLabelText('Open Genie'), { clientX: 1, clientY: 1, pointerId: 1 })
+    fireEvent.pointerUp(screen.getByLabelText('Open Genie'), { clientX: 1, clientY: 1, pointerId: 1 })
+    expect((await screen.findByRole('dialog')).textContent).toMatch(/Watching:/)
     expect(errors.mock.calls.some((c) => String(c[0]).includes('Rendered more hooks'))).toBe(false)
     errors.mockRestore()
   })

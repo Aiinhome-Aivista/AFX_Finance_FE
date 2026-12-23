@@ -792,18 +792,7 @@ export function computeLayout() {
     const a = byId[srcId]
     const b = byId[tgtId]
     if (!a || !b) return null
-    const dx = b.x - a.x
-    const dy = b.y - a.y
-    const len = Math.sqrt(dx * dx + dy * dy)
-    const ux = dx / len
-    const uy = dy / len
-    const sx = a.x + ux * Math.min(len / 2, a.w / 2 + 6)
-    const sy = a.y + uy * Math.min(len / 2, a.h / 2 + 8)
-    const tx = b.x - ux * Math.min(len / 2, b.w / 2 + 10)
-    const ty = b.y - uy * Math.min(len / 2, b.h / 2 + 12)
-    const mx = (sx + tx) / 2 - uy * len * 0.09
-    const my = (sy + ty) / 2 + ux * len * 0.09
-    const d = `M${sx},${sy} Q${mx},${my} ${tx},${ty}`
+    const { sx, sy, tx, ty, mx, my, d } = routeEdge(a, b)
     return {
       id: `e-${idx}`,
       srcId,
@@ -850,6 +839,188 @@ const DYNAMIC_PALETTE = ['#2563EB', '#7C3AED', '#059669', '#D97706', '#DC2626', 
  * dynamically from any backend / LLM-generated nodes and edges while preserving
  * the exact same visual design language.
  */
+/** Curved (quadratic bezier) arrow geometry between two sized cards; shared by the layout and the canvas (cluster dragging). */
+export function routeEdge(a, b) {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const len = Math.sqrt(dx * dx + dy * dy) || 1
+  const ux = dx / len
+  const uy = dy / len
+  const sx = a.x + ux * Math.min(len / 2, a.w / 2 + 6)
+  const sy = a.y + uy * Math.min(len / 2, a.h / 2 + 8)
+  const tx = b.x - ux * Math.min(len / 2, b.w / 2 + 10)
+  const ty = b.y - uy * Math.min(len / 2, b.h / 2 + 12)
+  const mx = (sx + tx) / 2 - uy * len * 0.09
+  const my = (sy + ty) / 2 + ux * len * 0.09
+  return { sx, sy, tx, ty, mx, my, d: `M${sx},${sy} Q${mx},${my} ${tx},${ty}` }
+}
+
+/** Layout with user-dragged cluster offsets applied (cards, halos, spine and the edges touching them). */
+export function applyClusterOffsets(base, offsets) {
+  const keys = Object.keys(offsets)
+  if (!keys.length) return base
+  const isSpine = (k) => k === 'spine' || String(k).toLowerCase().includes('spine')
+  const nodes = base.nodes.map((n) => {
+    const o = offsets[n.d]
+    return o ? { ...n, x: n.x + o.x, y: n.y + o.y } : n
+  })
+  const byNew = {}
+  nodes.forEach((n) => { byNew[n.id] = n })
+  const byId = {}
+  Object.entries(base.byId).forEach(([k, v]) => { byId[k] = byNew[v.id] || v })
+  const domMetas = {}
+  Object.entries(base.domMetas).forEach(([d, m]) => {
+    const o = offsets[d]
+    domMetas[d] = o ? { ...m, cx: m.cx + o.x, cy: m.cy + o.y } : m
+  })
+  const sk = keys.find(isSpine)
+  const spineMeta = sk && base.spineMeta ? { ...base.spineMeta, cx: (base.spineMeta.cx ?? base.CX) + offsets[sk].x, cy: (base.spineMeta.cy ?? base.CY) + offsets[sk].y } : base.spineMeta
+  const moved = new Set(base.nodes.filter((n) => offsets[n.d]).map((n) => n.id))
+  const edges = base.edges.map((e) => {
+    if (!e.srcId || !(moved.has(e.srcId) || moved.has(e.tgtId))) return e
+    const a = byNew[e.srcId]
+    const b = byNew[e.tgtId]
+    return a && b ? { ...e, ...routeEdge(a, b) } : e
+  })
+  return { ...base, nodes, byId, domMetas, spineMeta, edges }
+}
+
+/**
+ * Post-layout spacing for dynamic graphs (any number of clusters).
+ *  1. spread cluster centres and the cards inside each cluster outward,
+ *  2. push clusters apart until their halos no longer touch,
+ *  3. iteratively separate overlapping cards (rectangles + padding),
+ *  4. grow each cluster radius so every card stays inside its halo.
+ * Mutates node x/y and cluster cx/cy/r in place.
+ */
+export const LAYOUT_SPACING = { clusterSpread: 1.22, nodeSpread: 1.3, cardPadding: 30, haloExtra: 72, clusterGap: 24 }
+
+function relaxLayout(nodes, domNodes, domMetas, spineKey, spineMeta, CX, CY) {
+  const { clusterSpread: CS, nodeSpread: NS, cardPadding: PAD, haloExtra: HALO, clusterGap: GAP } = LAYOUT_SPACING
+  const keys = Object.keys(domMetas)
+  const hasSpine = Boolean(spineKey && spineMeta?.hasNodes && domNodes[spineKey])
+
+  // 1. spread
+  keys.forEach((d) => {
+    const m = domMetas[d]
+    const ncx = CX + (m.cx - CX) * CS
+    const ncy = CY + (m.cy - CY) * CS
+    ;(domNodes[d] || []).forEach((n) => {
+      n.x = ncx + (n.x - m.cx) * NS
+      n.y = ncy + (n.y - m.cy) * NS
+    })
+    m.cx = ncx
+    m.cy = ncy
+    m.r = m.r * NS
+  })
+  if (hasSpine) {
+    domNodes[spineKey].forEach((n) => {
+      n.x = CX + (n.x - CX) * 1.25
+      n.y = CY + (n.y - CY) * 1.25
+    })
+    spineMeta.r = spineMeta.r * 1.25
+  }
+
+  const growRadii = () => {
+    keys.forEach((d) => {
+      const m = domMetas[d]
+      let far = 0
+      ;(domNodes[d] || []).forEach((n) => {
+        far = Math.max(far, Math.hypot(n.x - m.cx, n.y - m.cy) + Math.hypot(n.w, n.h) / 2)
+      })
+      m.r = Math.max(m.r, far + 14)
+    })
+    if (hasSpine) {
+      let far = 0
+      domNodes[spineKey].forEach((n) => { far = Math.max(far, Math.hypot(n.x - CX, n.y - CY) + Math.hypot(n.w, n.h) / 2) })
+      spineMeta.r = Math.max(spineMeta.r, far + 14)
+    }
+  }
+
+  const separateClusters = () => {
+    for (let it = 0; it < 60; it++) {
+      let moved = false
+      for (let i = 0; i < keys.length; i++) {
+        for (let j = i + 1; j < keys.length; j++) {
+          const A = domMetas[keys[i]]
+          const B = domMetas[keys[j]]
+          const need = A.r + B.r + 2 * HALO + GAP
+          let dx = B.cx - A.cx
+          let dy = B.cy - A.cy
+          let dist = Math.hypot(dx, dy)
+          if (dist >= need) continue
+          if (dist < 1e-3) { dx = 1; dy = 0; dist = 1 }
+          const push = (need - dist) / 2
+          const ux = dx / dist
+          const uy = dy / dist
+          const move = (key, sx, sy) => {
+            const m = domMetas[key]
+            m.cx += sx
+            m.cy += sy
+            ;(domNodes[key] || []).forEach((n) => { n.x += sx; n.y += sy })
+          }
+          move(keys[i], -ux * push, -uy * push)
+          move(keys[j], ux * push, uy * push)
+          moved = true
+        }
+        if (hasSpine) {
+          const A = domMetas[keys[i]]
+          const need = A.r + HALO + spineMeta.r + GAP
+          let dx = A.cx - CX
+          let dy = A.cy - CY
+          let dist = Math.hypot(dx, dy)
+          if (dist < need) {
+            if (dist < 1e-3) { dx = 1; dy = 0; dist = 1 }
+            const sx = (dx / dist) * (need - dist)
+            const sy = (dy / dist) * (need - dist)
+            A.cx += sx
+            A.cy += sy
+            ;(domNodes[keys[i]] || []).forEach((n) => { n.x += sx; n.y += sy })
+            moved = true
+          }
+        }
+      }
+      if (!moved) break
+    }
+  }
+
+  const separateCards = () => {
+    const iters = nodes.length > 500 ? 40 : 140
+    for (let it = 0; it < iters; it++) {
+      let moved = false
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i]
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j]
+          const gapX = Math.abs(a.x - b.x) - (a.w + b.w) / 2 - PAD
+          const gapY = Math.abs(a.y - b.y) - (a.h + b.h) / 2 - PAD
+          if (gapX >= 0 || gapY >= 0) continue // already clear on at least one axis
+          if (gapX > gapY) { // smaller penetration on x: separate horizontally
+            const dir = a.x === b.x ? (i % 2 ? 1 : -1) : Math.sign(a.x - b.x)
+            const step = -gapX / 2 + 0.5
+            a.x += dir * step
+            b.x -= dir * step
+          } else {
+            const dir = a.y === b.y ? (j % 2 ? 1 : -1) : Math.sign(a.y - b.y)
+            const step = -gapY / 2 + 0.5
+            a.y += dir * step
+            b.y -= dir * step
+          }
+          moved = true
+        }
+      }
+      if (!moved) break
+    }
+  }
+
+  for (let round = 0; round < 3; round++) {
+    growRadii()
+    separateClusters()
+    separateCards()
+  }
+  growRadii()
+}
+
 export function computeDynamicLayout(rawNodes, rawEdges, activeDomain = 'all', domainMeta = null) {
   const W = 1900
   const H = 1650
@@ -1047,6 +1218,9 @@ export function computeDynamicLayout(rawNodes, rawEdges, activeDomain = 'all', d
     n.w = Math.min(220, Math.max(105, wtext * 7.4 + 22))
     n.h = n.l2 ? 46 : 32
   })
+
+  // Give every card breathing room: spread, separate clusters, then resolve any remaining card overlap
+  relaxLayout(nodes, domNodes, domMetas, spineKey, spineMeta, CX, CY)
 
   // Precalculate edge coordinates (curved quadratic bezier arrows)
   const edges = (rawEdges || []).map((re, idx) => {

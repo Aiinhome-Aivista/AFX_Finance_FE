@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -29,6 +29,8 @@ import { useTheme } from '../context/ThemeContext'
 import { useWorkflow } from '../context/WorkflowContext'
 import { domains, ontology } from '../api'
 import OntologyGraphCanvas from '../components/graph/OntologyGraphCanvas'
+import Kg0ThinkingFeed from '../components/chat/Kg0ThinkingFeed'
+import useKg0 from '../components/chat/useKg0'
 import {
   DOMMETA,
   ORDER,
@@ -36,8 +38,12 @@ import {
   SLUG_TO_DOM,
 } from '../lib/ontologyData'
 
+import { saveAllModelsGraph } from '../lib/allModelsGraph'
+import { rememberScope } from '../lib/workspaceScope'
+
 export default function FinanceLanding() {
   const nav = useNavigate()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const canvasRef = useRef(null)
   const { isAnalyst } = useAuth()
@@ -82,15 +88,26 @@ export default function FinanceLanding() {
     }
   }, [data?.progress, updateDomainWorkflow])
 
+  // KG 0: company-enriched graph of the active workspace (Data Architect only)
+  const kg0 = useKg0(
+    searchParams.get('model') || sessionStorage.getItem('afx_current_workspace'),
+    { enabled: !isAnalyst, autoStart: Boolean(location.state?.generateKg0) },
+  )
+  const showAssistant = !isAnalyst && !['idle', 'loading'].includes(kg0.status)
+
   // Dynamic nodes ONLY from backend API (strictly no hardcoded fallback)
   const activeNodes = useMemo(() => {
-    return Array.isArray(data?.nodes) ? data.nodes : []
-  }, [data])
+    if (kg0.graph?.nodes) return kg0.graph.nodes
+    const base = Array.isArray(data?.nodes) ? data.nodes : []
+    return kg0.nodes.length ? [...base, ...kg0.nodes] : base
+  }, [data, kg0.graph, kg0.nodes])
 
   // Dynamic edges ONLY from backend API (strictly no hardcoded fallback)
   const activeEdges = useMemo(() => {
-    return Array.isArray(data?.edges) ? data.edges : []
-  }, [data])
+    if (kg0.graph?.edges) return kg0.graph.edges
+    const base = Array.isArray(data?.edges) ? data.edges : []
+    return kg0.edges.length ? [...base, ...kg0.edges] : base
+  }, [data, kg0.graph, kg0.edges])
 
   // Dynamic flows ONLY from backend API (strictly no hardcoded fallback)
   const activeFlows = useMemo(() => {
@@ -184,6 +201,7 @@ export default function FinanceLanding() {
       const activeModel = searchParams.get('model') || sessionStorage.getItem('afx_current_workspace') || sessionStorage.getItem(`afx_active_model_${targetSlug}`)
       const activeWf = sessionStorage.getItem(`afx_active_wf_${targetSlug}`) || null
       const isExplicitFresh = searchParams.get('fresh') === '1' && !activeModel
+      rememberScope(activeModel, targetSlug) // this sub-domain is now the workspace's scope (replaces an earlier All Models choice)
 
       if (activeModel) {
         const params = new URLSearchParams()
@@ -196,6 +214,20 @@ export default function FinanceLanding() {
         nav(`/finance/${targetSlug}`, { state: location.state })
       }
     }
+  }
+
+  // Header "Next": continue to Business Input with ALL models combined (no single sub-domain chosen)
+  const handleNextAllModels = () => {
+    const targetSlug = DOMAIN_SLUGS.f1 || 'planning_budgeting_forecasting' // the workflow the combined context is anchored on
+    const activeModel = searchParams.get('model') || sessionStorage.getItem('afx_current_workspace') || sessionStorage.getItem(`afx_active_model_${targetSlug}`)
+    const activeWf = sessionStorage.getItem(`afx_active_wf_${targetSlug}`) || null
+    const params = new URLSearchParams()
+    if (activeModel) params.set('model', activeModel)
+    if (activeWf) params.set('wf', activeWf)
+    params.set('scope', 'all')
+    rememberScope(activeModel, 'all')
+    saveAllModelsGraph(activeModel, { nodes: activeNodes, edges: activeEdges, flows: activeFlows }) // the exact graph on screen
+    nav(`/finance/${targetSlug}?${params.toString()}`, { state: location.state })
   }
 
   // Toggle flow highlight handler
@@ -223,7 +255,7 @@ export default function FinanceLanding() {
   const currentActiveProgress = currentActiveSlug ? progress[currentActiveSlug] : null
 
   return (
-    <Layout wide hideNext>
+    <Layout wide hideNext={isAnalyst} showNext={!isAnalyst} onNext={handleNextAllModels} nextLabel="Next">
       {/* =========================================================================
           ROLE-BASED FINANCE MODELS WORKSPACE HEADER & TABS
          ========================================================================= */}
@@ -486,6 +518,14 @@ export default function FinanceLanding() {
           <div className="flex flex-col lg:flex-row gap-4 items-stretch">
             {/* Left: SVG Canvas / Loader / Error */}
             <div data-genie="landing-graph" className="flex-1 min-w-0 rounded-2xl border border-line bg-surface overflow-hidden relative min-h-[550px] h-[74vh] flex flex-col justify-center items-center shadow-card">
+              {kg0.status === 'streaming' && (
+                <div role="status" data-testid="kg0-loader" className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-line bg-surface px-4 py-2 shadow-card">
+                  <div className="h-4 w-4 rounded-full border-2 border-brand/25 border-t-brand animate-spin" />
+                  <span className="text-xs font-semibold text-ink">
+                    Reading {kg0.companyName ? `${kg0.companyName}'s` : 'the company\'s'} annual report and updating the Knowledge Graph…
+                  </span>
+                </div>
+              )}
               {loading && (
                 <div className="flex flex-col items-center justify-center gap-3 p-8">
                   <div className="relative flex items-center justify-center">
@@ -541,6 +581,7 @@ export default function FinanceLanding() {
                   nodes={activeNodes}
                   edges={activeEdges}
                   flows={activeFlows}
+                  onSelectFlow={(i) => { setActiveFlowIdx(i); setSelectedNodeId(null) }}
                   className="w-full h-full"
                 />
               )}
@@ -548,7 +589,9 @@ export default function FinanceLanding() {
 
             {/* Right: Modern Side Details Panel */}
             <aside className="w-full lg:w-[380px] lg:flex-none rounded-2xl border border-line bg-surface p-5 shadow-card h-[74vh] min-h-[550px] overflow-y-auto scroll-thin flex flex-col">
-              {!selectedNode ? (
+              {!selectedNode && showAssistant ? (
+                <Kg0ThinkingFeed kg0={kg0} />
+              ) : !selectedNode ? (
                 /* Empty State: Platform Overview & Sub-Domain Directory */
                 <div className="flex flex-col h-full">
                   <div className="flex items-center gap-2 text-brand font-bold text-sm">
@@ -619,16 +662,16 @@ export default function FinanceLanding() {
                       </h2>
                       <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider"
                         style={{
-                          backgroundColor: `${DOMMETA[selectedNode.d]?.c}18`,
-                          color: DOMMETA[selectedNode.d]?.c,
-                          border: `1px solid ${DOMMETA[selectedNode.d]?.c}30`,
+                          backgroundColor: `${DOMMETA[selectedNode.d]?.c || selectedNode.color}18`,
+                          color: DOMMETA[selectedNode.d]?.c || selectedNode.color,
+                          border: `1px solid ${DOMMETA[selectedNode.d]?.c || selectedNode.color}30`,
                         }}
                       >
                         <span
                           className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: DOMMETA[selectedNode.d]?.c }}
+                          style={{ backgroundColor: DOMMETA[selectedNode.d]?.c || selectedNode.color }}
                         />
-                        <span>{DOMMETA[selectedNode.d]?.n}</span>
+                        <span>{DOMMETA[selectedNode.d]?.n || selectedNode.group_name}</span>
                       </div>
                     </div>
 

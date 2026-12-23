@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Check, Sparkles } from 'lucide-react'
 import { useWorkflow } from '../../context/WorkflowContext'
+import { stageUrl } from '../../lib/workspaceScope'
 
 /**
  * 5 Dynamic Workflow Stages:
@@ -9,7 +10,7 @@ import { useWorkflow } from '../../context/WorkflowContext'
  * 2. Core Nuances (KG1 Interview & Discovery: /finance/:slug)
  * 3. Business Telemetry (KG2 Gap Analysis & Upload: /finance/:slug?mode=upload)
  * 4. Review (Validation & Finalization: /finance/:slug/finalize)
- * 5. Finalize Digital Twin (Governed Console: /finance/:slug/twin)
+ * 5. Finalize Knowledge Graph (Governed Console: /finance/:slug/twin)
  */
 const STAGES = [
   {
@@ -22,24 +23,28 @@ const STAGES = [
     id: 2,
     title: 'Business Input',
     // subtitle: 'Discovery',
+    stage: 'business',
     getRoute: (slug) => (slug ? `/finance/${slug}` : '/finance'),
   },
   {
     id: 3,
     title: 'Data Input',
     // subtitle: 'Gap Analysis',
+    stage: 'data',
     getRoute: (slug) => (slug ? `/finance/${slug}?mode=upload` : '/finance'),
   },
   {
     id: 4,
     title: 'Review',
     // subtitle: 'Validation & Diff',
+    stage: 'review',
     getRoute: (slug) => (slug ? `/finance/${slug}/finalize` : '/finance'),
   },
   {
     id: 5,
-    title: 'Finalize Digital Twin',
+    title: 'Finalize Knowledge Graph',
     // subtitle: 'Governed Console',
+    stage: 'twin',
     getRoute: (slug) => (slug ? `/finance/${slug}/twin` : '/finance'),
   },
 ]
@@ -186,17 +191,10 @@ export default function ChevronTracker() {
         if (curModel) qs.set('model', curModel)
         const qStr = qs.toString() ? `?${qs.toString()}` : ''
 
+        // Business Input / Data Input / Review / Finalize keep the workspace's remembered scope: "All Models", or the sub-domain that was picked
         let targetRoute = stage.getRoute(effectiveSlug)
-        if (effectiveSlug && (curWf || curModel)) {
-          if (stage.id === 3) {
-            targetRoute = `/finance/${effectiveSlug}?mode=upload&${qs.toString()}`
-          } else if (stage.id === 2) {
-            targetRoute = `/finance/${effectiveSlug}${qStr}`
-          } else if (stage.id === 4) {
-            targetRoute = `/finance/${effectiveSlug}/finalize${qStr}`
-          } else if (stage.id === 5) {
-            targetRoute = `/finance/${effectiveSlug}/twin${qStr}`
-          }
+        if (stage.stage && effectiveSlug) {
+          targetRoute = stageUrl(stage.stage, { model: curModel || undefined, currentSlug: effectiveSlug })
         }
 
         if (isLocked) {
@@ -213,6 +211,12 @@ export default function ChevronTracker() {
 
         return (
           <Link
+            onClick={(e) => {
+              // the Review page cancels this to ask for the base template first
+              if (stage.id === 5 && !window.dispatchEvent(new CustomEvent('afx_before_step5', { cancelable: true }))) {
+                e.preventDefault()
+              }
+            }}
             key={stage.id}
             to={targetRoute}
             className="group cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#10b981] rounded block shrink-0"

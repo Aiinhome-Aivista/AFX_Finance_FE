@@ -1,3 +1,4 @@
+import { useScopeSync } from '../lib/workspaceScope'
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -28,6 +29,7 @@ import ChatPanel from '../components/chat/ChatPanel'
 import ProposalReview from '../components/chat/ProposalReview'
 import TelemetryUploadZone from '../components/upload/TelemetryUploadZone'
 import SaveAsModal from '../components/common/SaveAsModal'
+import useWorkspaceAccess from '../lib/useWorkspaceAccess'
 // [GENIE | 2026-12-08 17:10 IST] publish live page state + actions to the app-wide Genie assistant
 import { useGenieState } from '../genie/GenieProvider'
 import { latestEval } from '../lib/genieGuide'
@@ -37,6 +39,7 @@ import { edgeId, cleanMojibake } from '../lib/format'
 import { useToast } from '../context/ToastContext'
 import { useWorkflow } from '../context/WorkflowContext'
 import { DOMAIN_SLUGS, DOMMETA, FLOWS, NODES, ORDER, SLUG_TO_DOM } from '../lib/ontologyData'
+import { loadAllModelsGraph, overlayGraph } from '../lib/allModelsGraph'
 
 const SCOPES = [
   ['all', 'Everything'],
@@ -160,7 +163,10 @@ export default function DomainGraph() {
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const toast = useToast()
-  const domainKey = SLUG_TO_DOM[slug] || SLUG_TO_DOM[slug?.replace(/_/g, '-')] || 'all'
+  // ?scope=all: the user pressed Next on the Template step with "All Models" active, so the whole graph is the context
+  useScopeSync(slug)
+  const isAllModels = searchParams.get('scope') === 'all'
+  const domainKey = isAllModels ? 'all' : (SLUG_TO_DOM[slug] || SLUG_TO_DOM[slug?.replace(/_/g, '-')] || 'all')
   const [activeDomainFilter, setActiveDomainFilter] = useState(domainKey)
   const [neighbours, setNeighbours] = useState(false)
   const [selected, setSelected] = useState(null)
@@ -241,6 +247,7 @@ export default function DomainGraph() {
   const domainFiles = useAsync(() => filesApi.list(slug, { stage: 'business_data', fresh: isFresh, wf: wfParam }), [slug, isFresh, wfParam])
   const hasUploadedFiles = Boolean(!isFresh && domainFiles.data?.files && domainFiles.data.files.length > 0)
   const { updateDomainWorkflow } = useWorkflow()
+  const { readOnly } = useWorkspaceAccess()
 
   const answeredCount = snap?.conversation?.messages?.filter((m) => m.kind === 'answer')?.length || 0
   const isKG1Ready = Boolean(snap?.stage === 'complete' || answeredCount >= 1 || finalized)
@@ -628,6 +635,21 @@ export default function DomainGraph() {
     }
     return null
   }, [aiGraph, g.data, slug])
+  // "All Models": the canvas shows the whole Finance Knowledge Graph (every sub-domain F1-F8, as on the Template step),
+  // with this workspace's own changes laid over it. Saving and the chat keep using `base`, so nothing here is persisted.
+  const handedOver = useMemo(() => (isAllModels ? loadAllModelsGraph(searchParams.get('model') || sessionStorage.getItem('afx_current_workspace')) : null), [isAllModels, searchParams])
+  // opened without the hand-over (refresh in a new tab, a bookmarked link): fetch the same full graph the Template step shows
+  const overview = useAsync(() => (isAllModels && !handedOver ? ontology.overviewGraph() : Promise.resolve(null)), [isAllModels, handedOver])
+  const canvasGraph = useMemo(
+    () => {
+      if (!isAllModels) return base
+      // untouched hand-over: render the Template step's exact dataset (no overlay, no filtering);
+      // once the user changes the graph here (aiGraph), lay those changes over it without removing anything
+      if (handedOver && !aiGraph) return handedOver
+      return overlayGraph(handedOver || overview.data, base)
+    },
+    [isAllModels, handedOver, overview.data, base, aiGraph],
+  )
   const groups = useMemo(() => {
     const m = new Map()
     base?.nodes.forEach((n) => m.set(n.group_name, n.color))
@@ -806,6 +828,7 @@ export default function DomainGraph() {
   }, [searchParams, slug])
 
   const performAutoSave = useCallback((modelNameOverride) => {
+    if (readOnly) return // published by someone else: never write a copy under this account
     try {
       const modelName = modelNameOverride || activeWorkspaceName || sessionStorage.getItem('afx_current_workspace') || sessionStorage.getItem('afx_active_model_name') || (domain?.name ? `${domain.name} Model` : 'Workspace Model')
       const now = new Date()
@@ -841,7 +864,7 @@ export default function DomainGraph() {
     } catch (e) {
       console.warn('Auto-save error:', e)
     }
-  }, [activeWorkspaceName, domain?.name, slug, base?.nodes, base?.edges, aiGraph?.nodes, aiGraph?.edges, searchParams])
+  }, [activeWorkspaceName, domain?.name, slug, base?.nodes, base?.edges, aiGraph?.nodes, aiGraph?.edges, searchParams, readOnly])
 
   useEffect(() => {
     if (!base?.nodes?.length && !aiGraph?.nodes?.length) return
@@ -943,6 +966,7 @@ export default function DomainGraph() {
     const qs = new URLSearchParams()
     if (curWf) qs.set('wf', curWf)
     if (curModel) qs.set('model', curModel)
+    if (isAllModels) qs.set('scope', 'all') // keep the combined context through Data Input and Review
     const qStr = qs.toString() ? `?${qs.toString()}` : ''
 
     if (isGapMode) {
@@ -962,10 +986,10 @@ export default function DomainGraph() {
       label: 'Next: Data Input',
       onNext: () => {
         setLeftViewMode('upload')
-        nav(`/finance/${slug}?mode=upload${curWf ? `&wf=${curWf}` : ''}${curModel ? `&model=${encodeURIComponent(curModel)}` : ''}`)
+        nav(`/finance/${slug}?mode=upload${curWf ? `&wf=${curWf}` : ''}${curModel ? `&model=${encodeURIComponent(curModel)}` : ''}${isAllModels ? '&scope=all' : ''}`)
       },
     }
-  }, [isGapMode, isUploadModeActive, slug, nav])
+  }, [isGapMode, isUploadModeActive, slug, nav, isAllModels])
 
   const allDomainsLink = useMemo(() => {
     const curModel = searchParams.get('model') || (slug ? sessionStorage.getItem(`afx_active_model_${slug}`) : null) || sessionStorage.getItem('afx_current_workspace')
@@ -1058,7 +1082,7 @@ export default function DomainGraph() {
                 }}
               />
               <span className="tracking-tight whitespace-nowrap">
-                {DOMMETA[domainKey]?.n || domain?.name || 'Finance Domain'}
+                {isAllModels ? 'All Models' : (DOMMETA[domainKey]?.n || domain?.name || 'Finance Domain')}
               </span>
             </div>
 
@@ -1169,7 +1193,7 @@ export default function DomainGraph() {
             )}
 
             {/* Circular Spinner Loader with pulse icon and status message */}
-            {(generating || g.loading || updatingGraph) && (
+            {(generating || g.loading || updatingGraph || (isAllModels && !handedOver && overview.loading)) && (
               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-surface/85 backdrop-blur-md transition-opacity duration-300">
                 <div className="relative flex items-center justify-center">
                   <div className="h-14 w-14 rounded-full border-4 border-brand/20 border-t-brand animate-spin" />
@@ -1191,9 +1215,9 @@ export default function DomainGraph() {
               }}
               activeFlowIdx={activeFlowIdx}
               searchQuery={q}
-              nodes={base?.nodes}
-              edges={base?.edges}
-              domainMeta={domain}
+              nodes={canvasGraph?.nodes}
+              edges={canvasGraph?.edges}
+              domainMeta={isAllModels ? undefined : domain}
               className="w-full h-full"
             />
           </div>
@@ -1423,7 +1447,7 @@ export default function DomainGraph() {
                 type="button"
                 className="btn-primary inline-flex items-center gap-1.5 text-xs font-semibold shadow-sm"
                 onClick={handleGenerateGraph}
-                disabled={generating}
+                disabled={generating || readOnly}
               >
                 <Sparkles size={14} />
                 <span>{generating ? 'Generating with LLM…' : 'Generate Graph'}</span>

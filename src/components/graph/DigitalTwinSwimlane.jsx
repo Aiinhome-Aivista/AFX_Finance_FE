@@ -1227,7 +1227,7 @@ export default function DigitalTwinSwimlane({
               {/* Status footer */}
               <div className="flex items-center justify-between pt-1 text-[10px] text-slate-500">
                 <span className="flex items-center gap-1 text-emerald-600 font-medium">
-                  <CheckCircle size={11} /> Governed Twin Active
+                  <CheckCircle size={11} /> Governed Knowledge Graph Active
                 </span>
                 <span className="italic">HITL Policy Validated</span>
               </div>

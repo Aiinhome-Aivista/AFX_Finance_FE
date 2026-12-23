@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useRef, useState } from 'react'
 import { CheckCircle2, XCircle, Info, X } from 'lucide-react'
 
 const Ctx = createContext({ push: () => {} })
@@ -6,9 +6,16 @@ export const useToast = () => useContext(Ctx)
 
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([])
-  const remove = useCallback((id) => setItems((l) => l.filter((x) => x.id !== id)), [])
+  const live = useRef(new Map()) // "type|message" -> toast id currently on screen
+  const remove = useCallback((id) => {
+    for (const [k, v] of live.current) if (v === id) live.current.delete(k)
+    setItems((l) => l.filter((x) => x.id !== id))
+  }, [])
   const push = useCallback((message, type = 'info') => {
+    const key = `${type}|${message}`
+    if (live.current.has(key)) return // the same message is already showing: do not stack copies of it
     const id = Math.random().toString(36).slice(2)
+    live.current.set(key, id)
     setItems((l) => [...l, { id, message, type }])
     setTimeout(() => remove(id), type === 'error' ? 7000 : 4000)
   }, [remove])

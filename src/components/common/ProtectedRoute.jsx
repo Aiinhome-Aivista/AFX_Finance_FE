@@ -9,7 +9,7 @@ export default function ProtectedRoute({ children, allowedRoles, redirectTo }) {
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
   const role = user?.role || 'data_architect'
   if (allowedRoles && !allowedRoles.includes(role)) {
-    return <Navigate to={redirectTo || (role === 'data_analyst' ? '/finance' : '/apps')} replace />
+    return <Navigate to={redirectTo || (role === 'data_analyst' ? '/finance/models' : '/apps')} replace />
   }
   return children
 }
