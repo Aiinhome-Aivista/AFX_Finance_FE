@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { BrainCircuit, ChevronDown, ChevronRight, ExternalLink, GitBranch, Loader2, LogOut, Moon, ShieldCheck, Sun, User } from 'lucide-react'
+import { Building2, BrainCircuit, ChevronDown, ChevronRight, ExternalLink, GitBranch, Loader2, LogOut, Moon, ShieldCheck, Sun, User } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
 import ChevronTracker from './ChevronTracker'
@@ -8,6 +8,7 @@ import DomainJourneyTracker from './DomainJourneyTracker'
 import useWorkspaceAccess from '../../lib/useWorkspaceAccess'
 import useWorkspaceCompany from '../../lib/useWorkspaceCompany'
 import ClientProfileModal from '../company/ClientProfileModal'
+import http from '../../api/client'
 
 export default function Layout({ children, wide, headerAction, onNext, nextLabel, hideWorkflowBar, hideNext, showNext, fullBleed, nextDisabled = false }) {
   const { user, isAnalyst, logout } = useAuth()
@@ -33,6 +34,30 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
   const access = useWorkspaceAccess()
   const company = useWorkspaceCompany() // own vs client Company Profile of the open workspace
   const [clientProfileOpen, setClientProfileOpen] = useState(false)
+  // Companies under the profile type chosen when each workspace was created: My Profile (own organisation) / Client's Company Profile
+  const [myProfileOpen, setMyProfileOpen] = useState(true)
+  const [clientsOpen, setClientsOpen] = useState(true)
+  const [clients, setClients] = useState({ loading: false, mine: null, items: null, error: false })
+  useEffect(() => {
+    if (!profileMenuOpen || isAnalyst) return undefined
+    let live = true
+    setClients((s) => ({ ...s, loading: true, error: false })) // re-read on every open: new client profiles appear without a reload
+    http.get('/workspace/client-profiles').then(
+      (r) => live && setClients({ loading: false, mine: r.data?.my_profile || [], items: r.data?.client_profiles || [], error: false }),
+      () => live && setClients((s) => ({ ...s, loading: false, error: true })),
+    )
+    return () => { live = false }
+  }, [profileMenuOpen, isAnalyst])
+  const openClientWorkspace = (c) => {
+    const slug = c.slug || 'planning-budgeting-forecasting'
+    sessionStorage.setItem(`afx_active_wf_${slug}`, String(c.workflow_id || ''))
+    sessionStorage.setItem(`afx_active_model_${slug}`, c.workspace_name)
+    sessionStorage.setItem('afx_current_workspace', c.workspace_name)
+    sessionStorage.setItem('afx_active_model_name', c.workspace_name)
+    sessionStorage.removeItem('afx_fresh_session')
+    setProfileMenuOpen(false)
+    nav(`/finance?model=${encodeURIComponent(c.workspace_name)}${c.workflow_id ? `&wf=${c.workflow_id}` : ''}`, { state: { modelName: c.workspace_name, model: { name: c.workspace_name, slug, workflow_id: c.workflow_id } } })
+  }
   const inWorkflow = loc.pathname.startsWith('/finance') && !loc.pathname.startsWith('/finance/models') // a workspace is open
   const roleLabel = isAnalyst ? 'Data Analyst' : 'Data Architect'
   const isArchitecturePage = loc.pathname.startsWith('/cicd') || loc.pathname.startsWith('/security')
@@ -199,24 +224,20 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
                   </div>
 
                   {!isAnalyst && (
-                    <div className="px-1 pb-1 mb-1 border-b border-line">
-                      {inWorkflow && company.mode === 'client' ? (
-                        <button
-                          type="button"
-                          onClick={() => { setProfileMenuOpen(false); setClientProfileOpen(true) }}
-                          className="flex w-full items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-ink hover:bg-surface2 transition cursor-pointer"
-                        >
-                          <User size={13} className="text-[#10b981]" />
-                          <span>Client's Company Profile</span>
-                        </button>
-                      ) : (
-                        <Link
-                          to="/company-profile"
-                          onClick={() => setProfileMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-ink hover:bg-surface2 transition"
-                        >
-                          <User size={13} className="text-[#10b981]" />
-                          <span>Own Company Profile</span>
+                    <div className="px-1 pb-1 mb-1 border-b border-line" data-testid="my-profile-section">
+                      {clients.loading && !clients.items && <p className="px-2.5 py-1.5 text-[11px] text-muted" role="status">Loading…</p>}
+                      {clients.error && !clients.items && <p className="px-2.5 py-1.5 text-[11px] text-bad" role="alert">Couldn't load your profiles.</p>}
+                      {/* only the sections that have workspaces; each collapses on its own */}
+                      <CompanySection title="My Profile" open={myProfileOpen} onToggle={() => setMyProfileOpen((v) => !v)} items={clients.mine}
+                        action={<Link to="/company-profile" onClick={() => setProfileMenuOpen(false)} title="Open my company profile" aria-label="Open my company profile" className="p-1 rounded-lg text-muted hover:text-ink hover:bg-surface"><ExternalLink size={11} /></Link>}
+                        current={sessionStorage.getItem('afx_current_workspace')} onOpen={openClientWorkspace} />
+                      <CompanySection title="Client's Company Profile" open={clientsOpen} onToggle={() => setClientsOpen((v) => !v)} items={clients.items}
+                        action={inWorkflow && company.mode === 'client' ? <button type="button" onClick={() => { setProfileMenuOpen(false); setClientProfileOpen(true) }} title="View this client's profile" aria-label="View this client's profile" className="p-1 rounded-lg text-muted hover:text-ink hover:bg-surface cursor-pointer"><ExternalLink size={11} /></button> : null}
+                        current={sessionStorage.getItem('afx_current_workspace')} onOpen={openClientWorkspace} />
+                      {/* nothing created yet: keep the route to the personal profile page */}
+                      {clients.items && clients.mine && clients.items.length === 0 && clients.mine.length === 0 && (
+                        <Link to="/company-profile" onClick={() => setProfileMenuOpen(false)} className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-ink hover:bg-surface2 transition">
+                          <User size={13} className="text-[#10b981]" /><span>Own Company Profile</span>
                         </Link>
                       )}
                     </div>
@@ -321,3 +342,30 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
   )
 }
 
+
+/** One expandable profile-type section; renders nothing when it has no companies. */
+function CompanySection({ title, open, onToggle, items, action, current, onOpen }) {
+  if (!items || items.length === 0) return null
+  return (
+    <div className="mb-0.5">
+      <div className="flex items-center gap-1 rounded-xl hover:bg-surface2 transition">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex flex-1 items-center justify-between gap-2.5 px-2.5 py-2 text-xs font-semibold text-ink cursor-pointer">
+          <span className="flex items-center gap-2.5"><User size={13} className="text-[#10b981]" /><span>{title}</span></span>
+          <ChevronDown size={12} className={`text-muted transition-transform duration-200 ${open ? '' : '-rotate-90'}`} />
+        </button>
+        {action}
+      </div>
+      {open && (
+        <div className="ml-4 border-l border-line pl-2 max-h-48 overflow-y-auto" data-testid={`section-${title}`}>
+          {items.map((c) => (
+            <button key={c.workspace_id} type="button" onClick={() => onOpen(c)} title={`Open workspace “${c.workspace_name}”`}
+              className={`flex w-full items-center gap-2 px-2.5 py-1.5 rounded-xl text-left text-xs transition cursor-pointer hover:bg-surface2 ${current === c.workspace_name ? 'text-[#10b981] font-semibold' : 'text-ink'}`}>
+              <Building2 size={12} className="shrink-0 text-muted" />
+              <span className="truncate">{c.company_name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

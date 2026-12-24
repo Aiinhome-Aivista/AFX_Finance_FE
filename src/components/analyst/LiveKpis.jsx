@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Loader2, Pencil, RefreshCw, RotateCcw } from 'lucide-react'
 import { analyst } from '../../api'
 import useAsync from '../common/useAsync'
+import ValueKpis from './ValueKpis'
 import KpiOntologyImpactGraph from './KpiOntologyImpactGraph'
 import { EDITABLE, editText, fmtNum, impactGraph, loadWhatIf, parseInput, saveWhatIf, unitOf } from '../../lib/kpiWhatIf'
 
@@ -195,6 +196,7 @@ export default function LiveKpis({ wf }) {
           </div>
         </section>
       ))}
+      <ValueKpis wf={wf} facts={data.value_facts} kpis={data.kpis || []} />
       {edited && (
         <section className="mt-2 mb-4">
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Impact on the Knowledge Graph</h3>

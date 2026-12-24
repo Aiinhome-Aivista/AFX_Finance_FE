@@ -83,7 +83,7 @@ export function Pager({ data, page, onPage }) {
   )
 }
 
-export function Table({ cols, rows, onRow, rowKey = (r) => r.id }) {
+export function Table({ cols, rows, onRow, rowKey = (r) => r.id, rowClass }) {
   return (
     <div className="card overflow-x-auto">
       <table className="w-full text-left text-sm">
@@ -92,7 +92,7 @@ export function Table({ cols, rows, onRow, rowKey = (r) => r.id }) {
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={rowKey(r)} className={`border-b border-line/60 last:border-0 ${onRow ? 'cursor-pointer hover:bg-surface2' : ''}`} onClick={onRow ? () => onRow(r) : undefined}>
+            <tr key={rowKey(r)} className={`border-b border-line/60 last:border-0 ${rowClass ? rowClass(r) : ''} ${onRow ? 'cursor-pointer hover:bg-surface2' : ''}`} onClick={onRow ? () => onRow(r) : undefined}>
               {cols.map((c) => <td key={c.label} className="px-4 py-2.5 align-top text-ink">{c.render ? c.render(r) : r[c.key] ?? '—'}</td>)}
             </tr>
           ))}

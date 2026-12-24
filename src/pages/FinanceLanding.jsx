@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import useCyclesPolling from '../lib/useCyclesPolling'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -69,9 +70,11 @@ export default function FinanceLanding() {
   const publishedModels = ws.data?.published_models || []
 
   // Fetch full dynamic ontology graph & domain workflow states from backend (Architect 'New' builder only)
+  // The workspace name lets the server word the End-to-End Operational Cycles for the researched company.
+  const cyclesModel = searchParams.get('model') || sessionStorage.getItem('afx_current_workspace') || ''
   const { data, loading, error, reload } = useAsync(
-    () => (isAnalyst ? Promise.resolve(null) : ontology.overviewGraph()),
-    [isAnalyst]
+    () => (isAnalyst ? Promise.resolve(null) : ontology.overviewGraph(cyclesModel)),
+    [isAnalyst, cyclesModel]
   )
   const progress = data?.progress || {}
   const { updateDomainWorkflow } = useWorkflow()
@@ -94,6 +97,18 @@ export default function FinanceLanding() {
     { enabled: !isAnalyst, autoStart: Boolean(location.state?.generateKg0) },
   )
   const showAssistant = !isAnalyst && !['idle', 'loading'].includes(kg0.status)
+  // Company wording of the cycle cards is written in the background: poll silently (no graph reload) until it is ready.
+  const [cyclesLive, setCyclesLive] = useState(null)
+  useEffect(() => { setCyclesLive(null) }, [data, cyclesModel])
+  const fetchCycles = useCallback(() => ontology.overviewGraph(cyclesModel), [cyclesModel])
+  useCyclesPolling(cyclesLive?.cycles_status ?? data?.cycles_status, fetchCycles, setCyclesLive)
+
+  // Research (or "Research again") just finished: fetch the cycle cards again so they carry the new company wording.
+  const prevKg0Status = useRef(kg0.status)
+  useEffect(() => {
+    if (prevKg0Status.current === 'streaming' && kg0.status === 'done') reload().catch(() => {})
+    prevKg0Status.current = kg0.status
+  }, [kg0.status, reload])
 
   // Dynamic nodes ONLY from backend API (strictly no hardcoded fallback)
   const activeNodes = useMemo(() => {
@@ -111,7 +126,7 @@ export default function FinanceLanding() {
 
   // Dynamic flows ONLY from backend API (strictly no hardcoded fallback)
   const activeFlows = useMemo(() => {
-    const list = Array.isArray(data?.flows) ? data.flows : []
+    const list = Array.isArray(cyclesLive?.flows) ? cyclesLive.flows : Array.isArray(data?.flows) ? data.flows : []
     return list.map((f) => ({
       ...f,
       t: f.t || f.title || f.key,
@@ -121,7 +136,7 @@ export default function FinanceLanding() {
       x: f.x || f.narrative || '',
       narrative: f.narrative || f.x || '',
     }))
-  }, [data])
+  }, [data, cyclesLive])
 
   // Map API domain objects by code
   const apiDomainMap = useMemo(() => {
@@ -927,12 +942,12 @@ export default function FinanceLanding() {
                           </p>
                         </div>
 
-                        <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between text-[11px] shrink-0">
+                        {/* <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between text-[11px] shrink-0">
                           <span className={isActive ? 'font-semibold text-brand' : 'text-muted'}>
                             {isActive ? 'Click to deactivate' : 'Click to trace path'}
                           </span>
                           <ChevronRight size={13} className={isActive ? 'text-brand' : 'text-muted'} />
-                        </div>
+                        </div> */}
                       </div>
 
                       {/* Arrow connecting to the next card in serpentine flow */}

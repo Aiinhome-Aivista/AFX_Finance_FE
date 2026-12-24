@@ -20,6 +20,7 @@ export const apps = {
 }
 export const domains = {
   list: (q) => http.get('/domains', { params: q ? { q } : {} }).then(d),
+  clientProfiles: () => http.get('/workspace/client-profiles').then(d),
   workspaceModels: () => http.get('/workspace/models').then(d),
   customModels: () => http.get('/workspace/custom-models').then(d),
   saveCustomModel: (body) => http.post('/workspace/custom-models/save', body).then(d),
@@ -44,7 +45,7 @@ export const domains = {
     return http.get(`/domains/${slug}/graph`, { params }).then(d)
   },
   blocks: (slug) => http.get(`/domains/${slug}/blocks`).then(d),
-  flows: (slug) => http.get(`/domains/${slug}/flows`).then(d),
+  flows: (slug, model) => http.get(`/domains/${slug}/flows`, { params: model ? { model } : {} }).then(d),
   select: (slug) => http.post(`/domains/${slug}/select`).then(d),
   confirmBlocks: (slug, blocks) => http.post(`/domains/${slug}/blocks`, { blocks }).then(d),
   workflow: (slug, wf) => http.get(`/domains/${slug}/workflow`, { params: wf ? { wf } : {} }).then(d),
@@ -55,7 +56,7 @@ export const domains = {
   resetWorkspace: () => http.post('/workspace/reset').then(d).catch(() => null),
 }
 export const ontology = {
-  overviewGraph: () => http.get('/ontology/overview-graph').then(d),
+  overviewGraph: (model) => http.get('/ontology/overview-graph', { params: model ? { model } : {} }).then(d),
   flow: (key, domain) => http.get(`/flows/${key}`, { params: domain ? { domain } : {} }).then(d),
   node: (key) => http.get(`/nodes/${key}`).then(d),
   search: (q, domain, scope) => http.get('/search', { params: { q, domain, scope } }).then(d),

@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { BarChart3, BookOpen, Building2, ClipboardList, FolderKanban, LogOut, Moon, Settings, ShieldCheck, Sun, UserCog, Users } from 'lucide-react'
+import { BarChart3, BookOpen, Building2, ClipboardList, Cpu, FolderKanban, LogOut, Moon, Settings, ShieldCheck, Sun, UserCog, Users } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
 
@@ -12,6 +12,7 @@ const NAV = [
   ['/admin/assignments', 'Model Assignments', UserCog],
   ['/admin/audit-logs', 'Audit Logs', ClipboardList],
   ['/admin/settings', 'Admin Settings', Settings],
+  ['/admin/llm', 'LLM Connections', Cpu],
 ]
 
 export default function AdminLayout() {

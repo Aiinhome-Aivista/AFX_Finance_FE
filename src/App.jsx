@@ -22,6 +22,7 @@ import AdminLayout from './pages/admin/AdminLayout'
 import AdminDashboard from './pages/admin/Dashboard'
 import { UsersList, UserDetail } from './pages/admin/Users'
 import { CompaniesList, WorkspacesList, WorkspaceDetail, PublishedList, PublishedDetail } from './pages/admin/Workspaces'
+import LlmConfig from './pages/admin/LlmConfig'
 import AdminAssignments from './pages/admin/Assignments'
 import { AuditLogs, AdminSettings } from './pages/admin/AuditAndSettings'
 
@@ -163,6 +164,7 @@ export default function App() {
         <Route path="assignments" element={<AdminAssignments />} />
         <Route path="audit-logs" element={<AuditLogs />} />
         <Route path="settings" element={<AdminSettings />} />
+        <Route path="llm" element={<LlmConfig />} />
       </Route>
       <Route path="*" element={<Navigate to={fallback} replace />} />
     </Routes>

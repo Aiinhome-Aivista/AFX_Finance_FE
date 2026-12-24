@@ -12,6 +12,7 @@ vi.mock('../../context/AuthContext', () => ({ useAuth: () => authState }))
 vi.mock('../../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light', toggle: vi.fn() }) }))
 
 const api = vi.hoisted(() => ({
+  llmConnections: vi.fn(), createLlm: vi.fn(), updateLlm: vi.fn(), deleteLlm: vi.fn(), toggleLlm: vi.fn(), testLlm: vi.fn(),
   overview: vi.fn(), users: vi.fn(), createUser: vi.fn(), user: vi.fn(), updateUser: vi.fn(), deletePreview: vi.fn(), deleteUser: vi.fn(),
   workspaces: vi.fn(), workspace: vi.fn(), updateWorkspace: vi.fn(), deleteWorkspace: vi.fn(), purgeWorkspace: vi.fn(),
   assignments: vi.fn(), assign: vi.fn(), revoke: vi.fn(), audit: vi.fn(), settings: vi.fn(), updateSettings: vi.fn(),
@@ -26,6 +27,7 @@ import { UsersList, UserDetail } from './Users'
 import { WorkspaceDetail } from './Workspaces'
 import Assignments from './Assignments'
 import { AdminSettings } from './AuditAndSettings'
+import LlmConfig from './LlmConfig'
 
 const mount = (path, routes) => render(<MemoryRouter initialEntries={[path]}><Routes>{routes}</Routes></MemoryRouter>)
 const shell = (children) => <Route path="/admin" element={<ProtectedRoute allowedRoles={['admin']}><AdminLayout /></ProtectedRoute>}>{children}</Route>
@@ -172,5 +174,84 @@ describe('Settings', () => {
     mount('/s', <Route path="/s" element={<AdminSettings />} />)
     fireEvent.click(await screen.findByLabelText('Require assignment for Data Analysts'))
     await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ analyst_assignment_enforced: true }))
+  })
+})
+
+describe('LLM connections', () => {
+  const one = { id: 1, name: 'Local Ollama', active: false, mode: 'local', provider: 'ollama', model: 'm1', base_url: 'http://h', timeout: 60, api_key_set: true, api_key_masked: 'sk-a…op' }
+  const two = { id: 2, name: 'OpenRouter', active: true, mode: 'openrouter', provider: 'openai_compatible', model: 'mistral', base_url: 'https://o/v1', timeout: 180, api_key_set: true, api_key_masked: 'sk-o…a7' }
+  const list = (items) => ({ items, modes: ['local', 'openrouter'], providers: ['ollama', 'openai_compatible', 'none'] })
+
+  it('shows each connection from the database with Edit and Delete, and an empty state', async () => {
+    api.llmConnections.mockResolvedValueOnce(list([one, two]))
+    mount('/l', <Route path="/l" element={<LlmConfig />} />)
+    expect(await screen.findByText('Local Ollama')).toBeTruthy()
+    expect(screen.getAllByLabelText('Edit').length).toBe(2)
+    expect(screen.getAllByLabelText('Delete').length).toBe(2)
+    expect(screen.queryByText(/sk-live/)).toBeNull()
+    cleanup()
+    api.llmConnections.mockResolvedValueOnce(list([]))
+    mount('/l', <Route path="/l" element={<LlmConfig />} />)
+    expect(await screen.findByText(/No connections yet/)).toBeTruthy()
+  })
+
+  it('adds a connection and the list updates without a reload', async () => {
+    api.llmConnections.mockResolvedValue(list([]))
+    api.createLlm.mockResolvedValue(list([one]))
+    mount('/l', <Route path="/l" element={<LlmConfig />} />)
+    fireEvent.click(await screen.findByText('+ Add Connection'))
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Local Ollama' } })
+    expect(screen.getByLabelText('Provider').tagName).toBe('INPUT')   // free text, not a dropdown
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'groq' } })
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'm1' } })
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: 'http://h' } })
+    fireEvent.click(screen.getByLabelText('Show API key'))
+    expect(screen.getByLabelText('API key').type).toBe('text')
+    fireEvent.click(screen.getByText('Add'))
+    await waitFor(() => expect(api.createLlm).toHaveBeenCalledWith(expect.objectContaining({ name: 'Local Ollama', provider: 'groq', model: 'm1', base_url: 'http://h' })))
+    expect(await screen.findByText('Connection added.')).toBeTruthy()
+    expect(await screen.findByText('Local Ollama')).toBeTruthy()
+    expect(api.llmConnections).toHaveBeenCalledTimes(1) // list came from the create response, no refetch needed
+  })
+
+  it('edits, activates and deletes (confirm first; warns when deleting the active one)', async () => {
+    api.llmConnections.mockResolvedValue(list([one, two]))
+    api.updateLlm.mockResolvedValue(list([{ ...one, model: 'm2' }, two]))
+    api.toggleLlm.mockResolvedValue(list([{ ...one, model: 'm2', active: true }, { ...two, active: false }]))
+    api.deleteLlm.mockResolvedValue(list([{ ...one, model: 'm2', active: true }]))
+    mount('/l', <Route path="/l" element={<LlmConfig />} />)
+    fireEvent.click((await screen.findAllByLabelText('Edit'))[0])
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'm2' } })
+    fireEvent.click(screen.getByText('Save changes'))
+    await waitFor(() => expect(api.updateLlm).toHaveBeenCalledWith(1, expect.objectContaining({ model: 'm2', name: 'Local Ollama' })))
+    expect(await screen.findByText('m2')).toBeTruthy()
+    expect(screen.queryByText('Active')).toBeNull()      // no Active / Inactive text, only switches
+    expect(screen.queryByText('Inactive')).toBeNull()
+    const sw = await screen.findByLabelText('Use Local Ollama')
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByLabelText('Use OpenRouter').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(sw)
+    await waitFor(() => expect(api.toggleLlm).toHaveBeenCalledWith(1, true))
+    await waitFor(() => expect(screen.getByLabelText('Use OpenRouter').getAttribute('aria-checked')).toBe('false'))  // others turn off at once
+    expect(screen.getByLabelText('Use Local Ollama').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click((await screen.findAllByLabelText('Delete'))[1])
+    expect(api.deleteLlm).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByText('Delete').pop())
+    await waitFor(() => expect(api.deleteLlm).toHaveBeenCalledWith(2))
+  })
+
+  it('warns before deleting the active connection', async () => {
+    api.llmConnections.mockResolvedValue(list([two]))
+    mount('/l', <Route path="/l" element={<LlmConfig />} />)
+    fireEvent.click(await screen.findByLabelText('Delete'))
+    expect(screen.getByText(/runs without an LLM/)).toBeTruthy()
+  })
+
+  it('shows a failed connection test with its reason', async () => {
+    api.llmConnections.mockResolvedValue(list([one]))
+    api.testLlm.mockResolvedValue({ ok: false, error: 'LLM request failed: refused' })
+    mount('/l', <Route path="/l" element={<LlmConfig />} />)
+    fireEvent.click(await screen.findByLabelText('Test'))
+    expect((await screen.findByRole('alert')).textContent).toContain('refused')
   })
 })

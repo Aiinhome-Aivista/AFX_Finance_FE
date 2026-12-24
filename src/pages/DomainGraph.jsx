@@ -23,6 +23,7 @@ import Stepper from '../components/common/Stepper'
 import { EmptyState, ErrorState, Loading } from '../components/common/States'
 import OntologyGraphCanvas from '../components/graph/OntologyGraphCanvas'
 import NodeDetailsPanel from '../components/graph/NodeDetailsPanel'
+import useCyclesPolling from '../lib/useCyclesPolling'
 import FlowCards from '../components/graph/FlowCards'
 import BlockSelector from '../components/graph/BlockSelector'
 import ChatPanel from '../components/chat/ChatPanel'
@@ -244,7 +245,9 @@ export default function DomainGraph() {
   const dom = useAsync(() => domains.list(), [])
   const g = useAsync(() => domains.graph(slug, neighbours, isFresh, wfParam), [slug, neighbours, isFresh, wfParam])
   const blocks = useAsync(() => domains.blocks(slug), [slug])
-  const flows = useAsync(() => domains.flows(slug), [slug])
+  const flowsModel = searchParams.get('model') || sessionStorage.getItem('afx_current_workspace') || ''
+  const flows = useAsync(() => domains.flows(slug, flowsModel), [slug, flowsModel])
+  useCyclesPolling(flows.data?.cycles_status, flows.reload)
   const domainFiles = useAsync(() => filesApi.list(slug, { stage: 'business_data', fresh: isFresh, wf: wfParam }), [slug, isFresh, wfParam])
   const hasUploadedFiles = Boolean(!isFresh && domainFiles.data?.files && domainFiles.data.files.length > 0)
   const { updateDomainWorkflow } = useWorkflow()

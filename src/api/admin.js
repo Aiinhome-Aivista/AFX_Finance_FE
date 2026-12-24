@@ -24,6 +24,13 @@ export const admin = {
   assign: (body) => http.post('/admin/assignments', body).then(d),
   revoke: (id) => http.delete(`/admin/assignments/${id}`).then(d),
   audit: (p) => http.get('/admin/audit-logs', { params: clean(p) }).then(d),
+  llmConnections: () => http.get('/admin/llm-connections').then(d),
+  createLlm: (body) => http.post('/admin/llm-connections', body).then(d),
+  updateLlm: (id, body) => http.put(`/admin/llm-connections/${id}`, body).then(d),
+  deleteLlm: (id) => http.delete(`/admin/llm-connections/${id}`).then(d),
+  toggleLlm: (id, is_active) => http.patch(`/admin/llm-connections/${id}/toggle`, { is_active }).then(d),
+  deactivateLlm: () => http.post('/admin/llm-connections/deactivate').then(d),
+  testLlm: (body) => http.post('/admin/llm-connections/test', body, { timeout: 90000 }).then(d),
   settings: () => http.get('/admin/settings').then(d),
   updateSettings: (body) => http.patch('/admin/settings', body).then(d),
 }
