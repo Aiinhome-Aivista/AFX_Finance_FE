@@ -17,6 +17,7 @@ function generateCaptcha() {
 }
 
 function defaultLandingForUser(u) {
+  if (u?.role === 'admin') return '/admin'
   return '/apps'
 }
 

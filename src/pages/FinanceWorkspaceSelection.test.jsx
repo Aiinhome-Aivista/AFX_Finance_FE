@@ -74,8 +74,12 @@ describe('New Workspace completion guard', () => {
     open()
     await newWorkspace()
     fireEvent.click(screen.getByText('Are you a member of this organization?'))
+    expect(saveCustomModel).not.toHaveBeenCalled() // the naming step comes first
+    fireEvent.change(await screen.findByLabelText('Workspace name'), { target: { value: 'My_Own_Name' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
     await waitFor(() => expect(saveCustomModel).toHaveBeenCalledTimes(1))
     expect(saveCustomModel.mock.calls[0][0].org_type).toBe('member')
+    expect(saveCustomModel.mock.calls[0][0].name).toBe('My_Own_Name')
     expect(await screen.findByText('FINANCE')).toBeTruthy()
   })
 
@@ -96,6 +100,7 @@ describe('New Workspace completion guard', () => {
     fireEvent.change(screen.getByLabelText(/company nickname/i), { target: { value: 'CLI' } })
     DRIVERS.forEach((d) => fireEvent.change(screen.getByLabelText(d.label), { target: { value: '3' } }))
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Create workspace' }))
     await waitFor(() => expect(saveCustomModel).toHaveBeenCalledTimes(1))
     const body = saveCustomModel.mock.calls[0][0]
     expect(body.org_type).toBe('consultant')

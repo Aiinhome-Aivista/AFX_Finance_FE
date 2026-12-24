@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-export default function ConfirmDialog({ open, title, children, confirmLabel = 'Confirm', danger, busy, onConfirm, onCancel }) {
+export default function ConfirmDialog({ open, title, children, confirmLabel = 'Confirm', danger, busy, disabled, onConfirm, onCancel }) {
   useEffect(() => {
     if (!open) return
     const h = (e) => e.key === 'Escape' && onCancel?.()
@@ -15,7 +15,7 @@ export default function ConfirmDialog({ open, title, children, confirmLabel = 'C
         <div className="mt-2 text-sm text-muted">{children}</div>
         <div className="mt-5 flex justify-end gap-2">
           <button className="btn-ghost" onClick={onCancel} disabled={busy}>Cancel</button>
-          <button className={danger ? 'btn-danger' : 'btn-primary'} onClick={onConfirm} disabled={busy}>{busy ? 'Working…' : confirmLabel}</button>
+          <button className={danger ? 'btn-danger' : 'btn-primary'} onClick={onConfirm} disabled={busy || disabled}>{busy ? 'Working…' : confirmLabel}</button>
         </div>
       </div>
     </div>

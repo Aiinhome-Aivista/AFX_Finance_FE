@@ -318,7 +318,7 @@ export default function FinanceWorkspaceSelection() {
     setNewModalOpen(true)
   }
 
-  // The workspace name is generated (Workspace_<day>_<Mon>, then _2, _3 ... when taken): there is no naming screen.
+  // Suggested workspace name (Workspace_<day>_<Mon>, then _2, _3 ... when taken); the user can edit it on the naming step.
   const autoName = () => {
     const now = new Date()
     const base = `Workspace_${now.getDate()}_${now.toLocaleString('default', { month: 'short' })}`
@@ -338,7 +338,8 @@ export default function FinanceWorkspaceSelection() {
     }
     setOrgType('member')
     setWsNotice('')
-    handleCreateNewWorkspace(null, { orgType: 'member', name: autoName() })
+    setNewWorkspaceInput(autoName())
+    setWsStep('name')
   }
 
   const chooseConsultant = () => {
@@ -878,9 +879,22 @@ export default function FinanceWorkspaceSelection() {
               <ClientProfileStep
                 initial={clientProfile}
                 onBack={() => setWsStep('choose')}
-                onContinue={(payload) => { setClientProfile(payload); setWsNotice(''); handleCreateNewWorkspace(null, { orgType: 'consultant', clientProfile: payload, name: autoName() }) }}
+                onContinue={(payload) => { setClientProfile(payload); setWsNotice(''); setNewWorkspaceInput(autoName()); setWsStep('name') }}
                 notice={wsNotice}
               />
+            )}
+            {wsStep === 'name' && (
+              <form className="mt-4 space-y-3" data-testid="name-step" onSubmit={(e) => handleCreateNewWorkspace(e)}>
+                <label className="block text-xs font-semibold text-ink">Workspace name
+                  <input autoFocus className="input mt-1" aria-label="Workspace name" value={newWorkspaceInput} maxLength={80}
+                    onChange={(e) => setNewWorkspaceInput(e.target.value)} disabled={isCreatingWorkspace} />
+                </label>
+                {isDuplicateName && <p role="alert" className="text-xs font-semibold text-rose-500">A workspace with this name already exists. Choose a different name.</p>}
+                <div className="flex justify-end gap-2">
+                  <button type="button" disabled={isCreatingWorkspace} onClick={() => setWsStep(orgType === 'consultant' ? 'client' : 'choose')} className="btn-ghost px-4 py-2 text-xs font-semibold rounded-xl cursor-pointer">Back</button>
+                  <button type="submit" disabled={!trimmedNewName || isDuplicateName || isCreatingWorkspace} className="btn-primary px-4 py-2 text-xs font-semibold rounded-xl cursor-pointer">Create workspace</button>
+                </div>
+              </form>
             )}
             {isCreatingWorkspace && (
               <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-ink" role="status" data-testid="workspace-creating">

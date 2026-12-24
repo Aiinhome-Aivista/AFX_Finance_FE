@@ -18,6 +18,12 @@ import DigitalTwinExplorer from './pages/DigitalTwinExplorer'
 import AnalystDashboard from './pages/AnalystDashboard'
 import CiCdPlanPage from './pages/CiCdPlanPage'
 import SecurityPlanPage from './pages/SecurityPlanPage'
+import AdminLayout from './pages/admin/AdminLayout'
+import AdminDashboard from './pages/admin/Dashboard'
+import { UsersList, UserDetail } from './pages/admin/Users'
+import { CompaniesList, WorkspacesList, WorkspaceDetail, PublishedList, PublishedDetail } from './pages/admin/Workspaces'
+import AdminAssignments from './pages/admin/Assignments'
+import { AuditLogs, AdminSettings } from './pages/admin/AuditAndSettings'
 
 const P = ({ children, allowedRoles, redirectTo }) => (
   <ProtectedRoute allowedRoles={allowedRoles} redirectTo={redirectTo}>
@@ -29,6 +35,7 @@ const P = ({ children, allowedRoles, redirectTo }) => (
  *  sessionStorage flag and navigates here is seen immediately. */
 function AppsGate() {
   const { user } = useAuth()
+  if (user?.role === 'admin') return <Navigate to="/admin" replace />
   return needsCompanyProfile(user)
     ? <Navigate to="/company-profile" replace state={{ onboarding: true }} />
     : <AppSelect />
@@ -43,7 +50,7 @@ function FinanceHome() {
 
 export default function App() {
   const { user } = useAuth()
-  const fallback = user ? '/apps' : '/login'
+  const fallback = user ? (user.role === 'admin' ? '/admin' : '/apps') : '/login'
 
   return (
     <Routes>
@@ -144,6 +151,19 @@ export default function App() {
           </P>
         }
       />
+      <Route path="/admin" element={<P allowedRoles={['admin']}><AdminLayout /></P>}>
+        <Route index element={<AdminDashboard />} />
+        <Route path="users" element={<UsersList />} />
+        <Route path="users/:id" element={<UserDetail />} />
+        <Route path="companies" element={<CompaniesList />} />
+        <Route path="workspaces" element={<WorkspacesList />} />
+        <Route path="workspaces/:id" element={<WorkspaceDetail />} />
+        <Route path="published-models" element={<PublishedList />} />
+        <Route path="published-models/:id" element={<PublishedDetail />} />
+        <Route path="assignments" element={<AdminAssignments />} />
+        <Route path="audit-logs" element={<AuditLogs />} />
+        <Route path="settings" element={<AdminSettings />} />
+      </Route>
       <Route path="*" element={<Navigate to={fallback} replace />} />
     </Routes>
   )
