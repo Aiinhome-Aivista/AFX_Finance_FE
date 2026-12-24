@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { workspace } from '../../api/kg0'
 import useWorkspaceAccess from '../../lib/useWorkspaceAccess'
+import { Spinner } from '../common/States'
 
 export const TEMPLATES = {
   kg_temp_1: {
@@ -312,7 +313,7 @@ export function BusinessImpact({ model, itemId, domain }) {
         {state.status === 'error' && (
           <p className="text-bad">
             Could not write the impact: {state.message}{' '}
-            <button type="button" onClick={load} className="underline cursor-pointer">Retry</button>
+            <button type="button" onClick={() => { setError(''); setData(null); load() }} className="underline cursor-pointer">Retry</button>
           </p>
         )}
         {state.status === 'ready' && (
@@ -336,7 +337,53 @@ export function BusinessImpact({ model, itemId, domain }) {
   )
 }
 
-/** KG 1 (base template) -> KG 2 (company graph) -> KG 3 (Business Input) and KG 4 (Data Input), both branched from KG 2. */
+/** Placeholder for the counters and the first difference card. Also shown while the Data Input side is still being built. */
+function ResultsSkeleton() {
+  const bar = (w, h = 'h-3') => <div className={`${h} ${w} rounded-md bg-surface2`} />
+  return (
+    <div className="animate-pulse space-y-5" data-testid="results-skeleton">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className="flex flex-col items-center gap-2 rounded-xl border border-line px-3 py-3.5">{bar('w-10', 'h-7')}{bar('w-20')}</div>
+        ))}
+      </div>
+      {bar('w-64')}
+      <div className="space-y-4 rounded-2xl border border-line p-5">
+        <div className="flex items-center gap-2"><div className="h-2.5 w-2.5 rounded-full bg-surface2" />{bar('w-40', 'h-4')}</div>
+        <div className="grid gap-4 md:grid-cols-[1fr_auto_1fr] md:items-stretch">
+          {[0, 1].map((i) => (
+            <React.Fragment key={i}>
+              {i === 1 && <div className="hidden self-center md:block">{bar('w-4')}</div>}
+              <div className="space-y-2.5 rounded-xl border border-line p-4">
+                <div className="flex justify-between">{bar('w-24')}<div className="h-5 w-16 rounded-full bg-surface2" /></div>
+                {bar('w-full')}{bar('w-11/12')}{bar('w-4/5')}{bar('w-2/3')}
+              </div>
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Placeholder with the same shape as the loaded comparison (strip, note, five counters, one difference card). */
+function ComparisonSkeleton() {
+  const bar = (w, h = 'h-3') => <div className={`${h} ${w} rounded-md bg-surface2`} />
+  return (
+    <div role="status" aria-busy="true" aria-label="Loading comparison" data-testid="comparison-skeleton" className="animate-pulse space-y-5">
+      <span className="sr-only">Loading comparison… reading both ontologies</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="h-7 w-32 rounded-lg bg-surface2" /><div className="h-7 w-36 rounded-lg bg-surface2" />
+        <div className="flex flex-col items-center gap-1"><div className="h-7 w-40 rounded-lg bg-surface2" /><div className="h-2 w-4 rounded bg-surface2" /><div className="h-7 w-36 rounded-lg bg-surface2" /></div>
+        <div className="h-7 w-28 rounded-lg bg-surface2" />
+      </div>
+      <div className="space-y-2 rounded-lg border border-line p-3">{bar('w-full')}{bar('w-4/5')}</div>
+      <ResultsSkeleton />
+    </div>
+  )
+}
+
+/** KG 1 (base template) -> KG 2 (company graph) -> KG 3 (Business Input) VS KG 4 (Data Input), both branched from KG 2. */
 function VersionStrip({ data }) {
   const box = (label, name, on = true) => (
     <span className={`rounded-lg border px-2.5 py-1 ${on ? 'border-line bg-surface2/60 text-ink' : 'border-dashed border-line text-muted'}`}>
@@ -349,8 +396,9 @@ function VersionStrip({ data }) {
       <span className="text-muted">→</span>
       {box('KG 2', 'Company graph', data.base_source !== 'reference')}
       <span className="text-muted">→</span>
-      <span className="flex flex-col gap-1">
+      <span className="flex flex-col items-center gap-0.5">
         {box('KG 3', 'Business Input', data.has_business !== false)}
+        <span className="text-[10px] font-extrabold tracking-widest text-muted" aria-label="versus">VS</span>
         {box('KG 4', 'Data Input', data.has_data !== false)}
       </span>
       <span className="text-muted">→</span>
@@ -374,6 +422,7 @@ export default function OntologyComparison({ model, domain }) {
     )
   }, [model])
 
+  useEffect(() => { setData(null); setError('') }, [model]) // a different workspace: show the loader, not the previous one
   useEffect(load, [load])
 
   useEffect(() => {
@@ -409,12 +458,13 @@ export default function OntologyComparison({ model, domain }) {
           <button type="button" onClick={load} className="underline cursor-pointer">Retry</button>
         </p>
       )}
-      {model && !data && !error && <p className="text-sm text-muted">Loading comparison…</p>}
+      {model && !data && !error && <ComparisonSkeleton />}
 
       {data && (
         <>
           {data.building && (
-            <p role="status" className="rounded-lg border border-line bg-surface2/40 p-2.5 text-xs text-ink">
+            <p role="status" className="flex items-center gap-3 rounded-lg border border-line bg-surface2/40 p-3.5 text-sm text-ink">
+              <span className="shrink-0 text-[#10b981]"><Spinner size={24} /></span>
               Still reading your data files. The Data Input side will fill in automatically.
             </p>
           )}
@@ -431,6 +481,7 @@ export default function OntologyComparison({ model, domain }) {
               they are not listed as differences below.
             </p>
           )}
+          {data.building ? <ResultsSkeleton /> : (<>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="summary-cards">
             {COUNTERS.map(([key, label, tone]) => (
               <div key={key} className="rounded-xl border border-line bg-surface2/40 px-3 py-2.5 text-center">
@@ -445,8 +496,9 @@ export default function OntologyComparison({ model, domain }) {
           {!items.length && !relationships.length && !data.building && (
             <p className="text-sm text-muted">No differences between the two ontologies.</p>
           )}
+          </>)}
 
-          {items.map((item) => (
+          {!data.building && items.map((item) => (
             <article key={item.id} className="rounded-2xl border border-line bg-surface2/40 p-6 space-y-5 text-xs">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: item.color }} />
@@ -477,7 +529,7 @@ export default function OntologyComparison({ model, domain }) {
             </article>
           ))}
 
-          {relationships.length > 0 && (
+          {!data.building && relationships.length > 0 && (
             <details className="border-t border-line pt-3">
               <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-ink">
                 Relationship differences ({relationships.length})

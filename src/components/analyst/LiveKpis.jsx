@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Pencil, RefreshCw, RotateCcw } from 'lucide-react'
+import { Loader2, Pencil, RefreshCw, RotateCcw } from 'lucide-react'
 import { analyst } from '../../api'
 import useAsync from '../common/useAsync'
-import KpiImpactGraph from './KpiImpactGraph'
+import KpiOntologyImpactGraph from './KpiOntologyImpactGraph'
 import { EDITABLE, editText, fmtNum, impactGraph, loadWhatIf, parseInput, saveWhatIf, unitOf } from '../../lib/kpiWhatIf'
 
 const STATUS = {
@@ -103,6 +103,39 @@ function KpiCard({ k, derived, onEdit }) {
   )
 }
 
+/** Shown while the KPIs are being calculated: a spinner with the explanation, over placeholder cards shaped like the real ones. */
+function KpisLoading() {
+  const bar = (w, h = 'h-3') => <div className={`${h} ${w} rounded-md bg-surface2`} />
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto pb-44 pr-1" data-testid="live-kpis-loading" role="status" aria-busy="true">
+      <div className="mb-4 flex items-start gap-3 rounded-xl border border-line bg-surface p-4">
+        <Loader2 size={26} className="mt-0.5 shrink-0 animate-spin text-brand" />
+        <div>
+          <h2 className="text-base font-bold text-ink">Computing live KPIs…</h2>
+          <p className="text-xs text-muted">Calculating from the uploaded records. The first load after an upload can take up to a minute for large files; after that it is instant for the rest of the day.</p>
+        </div>
+      </div>
+      <div className="animate-pulse space-y-5">
+        {[0, 1].map((g) => (
+          <section key={g}>
+            <div className="mb-2">{bar('w-40')}</div>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="rounded-xl border border-line bg-surface p-4">
+                  <div className="flex items-start justify-between gap-2">{bar('w-32')}<div className="h-5 w-14 rounded-full bg-surface2" /></div>
+                  <div className="mt-3">{bar('w-24', 'h-6')}</div>
+                  <div className="mt-4 space-y-2">{bar('w-full', 'h-2')}{bar('w-5/6', 'h-2')}{bar('w-2/3', 'h-2')}</div>
+                  <div className="mt-4">{bar('w-4/5', 'h-2')}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function LiveKpis({ wf }) {
   const q = useAsync(() => (wf ? analyst.kpis(wf) : Promise.resolve(null)), [wf])
   const [busy, setBusy] = useState(false)
@@ -124,7 +157,7 @@ export default function LiveKpis({ wf }) {
     }
   }
 
-  if (q.loading) return <div className="p-6 text-sm text-muted">Computing KPIs from the uploaded data… the first load after an upload can take up to a minute for large files; after that it is instant for the rest of the day.</div>
+  if (q.loading) return <KpisLoading />
   if (q.error) return <div className="p-6 text-sm text-red-600">Could not load the KPIs.</div>
   if (!data) return <div className="p-6 text-sm text-muted">Open a published model to see its KPIs.</div>
 
@@ -165,7 +198,7 @@ export default function LiveKpis({ wf }) {
       {edited && (
         <section className="mt-2 mb-4">
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Impact on the Knowledge Graph</h3>
-          <KpiImpactGraph graph={whatIf.graph} />
+          <KpiOntologyImpactGraph kpis={data.kpis} whatIf={whatIf} />
         </section>
       )}
     </div>

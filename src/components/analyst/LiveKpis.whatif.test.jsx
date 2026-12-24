@@ -6,6 +6,7 @@ const store = {}
 vi.stubGlobal('sessionStorage', { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v) }, removeItem: (k) => { delete store[k] } })
 
 vi.mock('../../api', () => ({
+  ontology: { overviewGraph: vi.fn(async () => ({ nodes: [{ key: 'a', name: 'Receivables', d: 'f1' }, { key: 'b', name: 'Cash', d: 'f1' }], edges: [{ source: 'a', target: 'b', label: 'feeds' }] })) },
   analyst: {
     kpis: vi.fn(async () => ({
       as_of: '2026-06-30',
@@ -44,14 +45,12 @@ describe('Live KPIs what-if', () => {
     expect(screen.queryByTestId('kpi-new-dso')).toBeNull() // unaffected: no red value
     expect(screen.queryByTestId('kpi-new-zones')).toBeNull()
 
-    const graph = screen.getByTestId('kpi-impact-graph')
-    expect(graph.querySelector('[data-node="oar"][data-affected="1"]')).toBeTruthy()
-    expect(graph.querySelector('[data-node="new:cash-tied"][data-new="1"]')).toBeTruthy() // OAR +100%: a new node
+    await screen.findByTestId('kpi-ontology-impact-graph') // the company-graph canvas (same as the Template step)
     expect(JSON.parse(store['afx_kpi_whatif_9']).edits.oar).toBe(2000) // shared with the Digital Twin view
 
     fireEvent.click(screen.getByTestId('reset-edits'))
     await waitFor(() => expect(screen.queryByTestId('kpi-new-oar')).toBeNull())
-    expect(screen.queryByTestId('kpi-impact-graph')).toBeNull()
+    expect(screen.queryByTestId('kpi-ontology-impact-graph')).toBeNull()
     expect(store['afx_kpi_whatif_9']).toBeUndefined()
   })
 

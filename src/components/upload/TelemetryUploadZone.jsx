@@ -31,6 +31,7 @@ export default function TelemetryUploadZone({
   onProceedToGapAnalysis,
   onFileUploaded,
   onProcessingUpdate,
+  onBusyChange,
 }) {
   const toast = useToast()
   const { readOnly } = useWorkspaceAccess() // published by someone else: view the files, no upload / delete
@@ -41,6 +42,7 @@ export default function TelemetryUploadZone({
   const [loadingFiles, setLoadingFiles] = useState(
     initialLoading || (!initialFiles && initialFiles !== undefined)
   )
+  const [settling, setSettling] = useState(0) // uploads finished but the file list has not been refreshed yet (closes the gap before processing starts)
   const [previewFile, setPreviewFile] = useState(null)
   const [previewLoading, setPreviewLoading] = useState(false)
 
@@ -51,6 +53,12 @@ export default function TelemetryUploadZone({
       setLoadingFiles(false)
     }
   }, [initialFiles])
+
+  // Busy while anything is uploading, waiting to be processed or being processed (or the first file check is running)
+  const busy = loadingFiles || settling > 0 || queue.some((q) => !q.error) || fileList.some((f) => f.status === 'uploaded' || f.status === 'processing')
+  const pendingCount = fileList.filter((f) => f.status === 'uploaded' || f.status === 'processing').length + queue.filter((q) => !q.error).length
+  useEffect(() => { onBusyChange?.(busy) }, [busy, onBusyChange])
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange])
 
   const processedCount = fileList.filter((f) => f.status === 'processed').length
 
@@ -134,11 +142,12 @@ export default function TelemetryUploadZone({
           curWf ? { wf: curWf } : {}
         )
 
+        setSettling((n) => n + 1) // before the queue entry goes away, so there is never a moment with nothing pending
         setQueue((q) => q.filter((item) => item.id !== tempId))
         toast.success(`Uploaded ${file.name}`)
         onFileUploaded?.(uploaded)
         onProcessingUpdate?.(file.name, 'parsing')
-        loadFiles()
+        try { await loadFiles() } finally { setSettling((n) => Math.max(0, n - 1)) }
         window.dispatchEvent(new CustomEvent('afx_journey_refresh'))
       } catch (err) {
         setQueue((q) =>
@@ -262,6 +271,16 @@ export default function TelemetryUploadZone({
             }}
           />
         </div>
+        )}
+
+        {busy && !loadingFiles && (
+          <div role="status" data-testid="data-processing-loader" className="flex items-center gap-3 rounded-xl border border-[#10b981]/30 bg-[#10b981]/5 p-3 text-xs">
+            <Loader2 size={18} className="animate-spin shrink-0 text-[#10b981]" />
+            <div>
+              <p className="font-semibold text-ink">Processing your data… {pendingCount} file{pendingCount === 1 ? '' : 's'} left</p>
+              <p className="text-[11px] text-muted">Next unlocks when every file has finished processing.</p>
+            </div>
+          </div>
         )}
 
         {/* Upload Queue (in flight progress) */}

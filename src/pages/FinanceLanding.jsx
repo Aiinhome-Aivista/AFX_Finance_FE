@@ -199,6 +199,8 @@ export default function FinanceLanding() {
     const targetSlug = DOMAIN_SLUGS[dKey]
     if (targetSlug) {
       const activeModel = searchParams.get('model') || sessionStorage.getItem('afx_current_workspace') || sessionStorage.getItem(`afx_active_model_${targetSlug}`)
+      // carry the complete company-enriched graph into the domain view (it stays on screen, domain in focus)
+      saveAllModelsGraph(activeModel, { nodes: activeNodes, edges: activeEdges, flows: activeFlows })
       const activeWf = sessionStorage.getItem(`afx_active_wf_${targetSlug}`) || null
       const isExplicitFresh = searchParams.get('fresh') === '1' && !activeModel
       rememberScope(activeModel, targetSlug) // this sub-domain is now the workspace's scope (replaces an earlier All Models choice)

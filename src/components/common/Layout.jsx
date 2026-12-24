@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { BrainCircuit, ChevronDown, ChevronRight, ExternalLink, GitBranch, LogOut, Moon, ShieldCheck, Sun, User } from 'lucide-react'
+import { BrainCircuit, ChevronDown, ChevronRight, ExternalLink, GitBranch, Loader2, LogOut, Moon, ShieldCheck, Sun, User } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
 import ChevronTracker from './ChevronTracker'
@@ -9,7 +9,7 @@ import useWorkspaceAccess from '../../lib/useWorkspaceAccess'
 import useWorkspaceCompany from '../../lib/useWorkspaceCompany'
 import ClientProfileModal from '../company/ClientProfileModal'
 
-export default function Layout({ children, wide, headerAction, onNext, nextLabel, hideWorkflowBar, hideNext, showNext, fullBleed }) {
+export default function Layout({ children, wide, headerAction, onNext, nextLabel, hideWorkflowBar, hideNext, showNext, fullBleed, nextDisabled = false }) {
   const { user, isAnalyst, logout } = useAuth()
   const { theme, toggle } = useTheme()
   const nav = useNavigate()
@@ -53,6 +53,7 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
   const shouldShowJourneyTracker = !hideWorkflowBar && !isWorkspaceSelectionPage && !isReviewPage && !isTwinPage && !isAuthOrApps && !isAnalyst
 
   const handleNext = () => {
+    if (nextDisabled) return
     if (onNext) {
       onNext()
       return
@@ -135,13 +136,15 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
               <button
                 type="button"
                 onClick={handleNext}
-                className="btn-primary btn-sm inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl shadow-xs cursor-pointer hover:scale-[1.02] transition"
-                title={nextLabel || "Next step"}
+                disabled={nextDisabled}
+                aria-disabled={nextDisabled}
+                className={`btn-primary btn-sm inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl shadow-xs transition ${nextDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:scale-[1.02]'}`}
+                title={nextDisabled ? 'Processing your data… Next unlocks when it finishes' : (nextLabel || "Next step")}
                 data-testid="header-next-btn"
                 data-genie="next-button" // [GENIE | 2026-12-08 16:30 IST] guide anchor
               >
                 <span>{nextLabel || 'Next'}</span>
-                <ChevronRight size={14} />
+                {nextDisabled ? <Loader2 size={14} className="animate-spin" /> : <ChevronRight size={14} />}
               </button>
             )}
             <button

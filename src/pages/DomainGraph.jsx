@@ -188,6 +188,7 @@ export default function DomainGraph() {
     return searchParams.get('mode') === 'upload' ? 'upload' : 'graph'
   })
   const [parsingProgress, setParsingProgress] = useState(null) // { fileName, stage, timestamp } (MOM Step 4)
+  const [dataBusy, setDataBusy] = useState(false) // Data Input: files uploading / being processed
   const [gapData, setGapData] = useState(null) // MOM Step 5 Gap Analysis (KG2)
   const [isGapMode, setIsGapMode] = useState(false)
   const [saveAsOpen, setSaveAsOpen] = useState(false)
@@ -637,18 +638,22 @@ export default function DomainGraph() {
   }, [aiGraph, g.data, slug])
   // "All Models": the canvas shows the whole Finance Knowledge Graph (every sub-domain F1-F8, as on the Template step),
   // with this workspace's own changes laid over it. Saving and the chat keep using `base`, so nothing here is persisted.
-  const handedOver = useMemo(() => (isAllModels ? loadAllModelsGraph(searchParams.get('model') || sessionStorage.getItem('afx_current_workspace')) : null), [isAllModels, searchParams])
+  // The Template step hands over the full (company-enriched) graph for "All Models" AND when a single domain is picked,
+  // so a domain view keeps the complete graph on screen with that domain in focus instead of dropping everything else.
+  const handedOver = useMemo(() => loadAllModelsGraph(searchParams.get('model') || sessionStorage.getItem('afx_current_workspace')), [searchParams])
   // opened without the hand-over (refresh in a new tab, a bookmarked link): fetch the same full graph the Template step shows
-  const overview = useAsync(() => (isAllModels && !handedOver ? ontology.overviewGraph() : Promise.resolve(null)), [isAllModels, handedOver])
+  const overview = useAsync(() => (!handedOver ? ontology.overviewGraph() : Promise.resolve(null)), [handedOver])
+  const fullGraph = handedOver || (overview.data?.nodes?.length ? overview.data : null)
+  const showFullGraph = !isAllModels && Boolean(fullGraph) // single domain: whole graph visible, selected domain highlighted
   const canvasGraph = useMemo(
     () => {
-      if (!isAllModels) return base
+      if (!isAllModels) return fullGraph ? overlayGraph(fullGraph, base) : base // this domain's own changes over the complete graph
       // untouched hand-over: render the Template step's exact dataset (no overlay, no filtering);
       // once the user changes the graph here (aiGraph), lay those changes over it without removing anything
       if (handedOver && !aiGraph) return handedOver
       return overlayGraph(handedOver || overview.data, base)
     },
-    [isAllModels, handedOver, overview.data, base, aiGraph],
+    [isAllModels, handedOver, overview.data, base, aiGraph, fullGraph],
   )
   const groups = useMemo(() => {
     const m = new Map()
@@ -764,6 +769,7 @@ export default function DomainGraph() {
   const node = selectedNodeData ||
     base?.nodes?.find((n) => n.key === selected || n.id === selected) ||
     view?.nodes?.find((n) => n.key === selected || n.id === selected) ||
+    canvasGraph?.nodes?.find((n) => n.key === selected || n.id === selected) || // company nodes outside this domain
     (ontologyNode ? {
       key: ontologyNode.id,
       name: ontologyNode.n,
@@ -1057,6 +1063,7 @@ export default function DomainGraph() {
       wide
       nextLabel={nextConfig.label}
       onNext={nextConfig.onNext}
+      nextDisabled={isUploadModeActive && dataBusy}
     >
       {/* Top Header Navigation with Domain Tabs */}
       <div className="mb-4 rounded-2xl border border-line bg-surface/70 p-3 sm:p-3.5 backdrop-blur shadow-2xs">
@@ -1155,6 +1162,7 @@ export default function DomainGraph() {
               onProcessingUpdate={(fileName, stage) =>
                 setParsingProgress({ fileName, stage, timestamp: Date.now() })
               }
+              onBusyChange={setDataBusy}
               onFileUploaded={() => {
                 domainFiles.reload()
                 chat.get(slug).then(setSnap).catch(() => { })
@@ -1193,7 +1201,7 @@ export default function DomainGraph() {
             )}
 
             {/* Circular Spinner Loader with pulse icon and status message */}
-            {(generating || g.loading || updatingGraph || (isAllModels && !handedOver && overview.loading)) && (
+            {(generating || g.loading || updatingGraph || (!handedOver && overview.loading)) && (
               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-surface/85 backdrop-blur-md transition-opacity duration-300">
                 <div className="relative flex items-center justify-center">
                   <div className="h-14 w-14 rounded-full border-4 border-brand/20 border-t-brand animate-spin" />
@@ -1207,7 +1215,7 @@ export default function DomainGraph() {
 
             <OntologyGraphCanvas
               activeDomain={activeDomainFilter}
-              showNeighbours={neighbours}
+              showNeighbours={neighbours || showFullGraph}
               selectedNodeId={selected}
               onSelectNode={(nodeId) => {
                 select(nodeId)
@@ -1217,7 +1225,7 @@ export default function DomainGraph() {
               searchQuery={q}
               nodes={canvasGraph?.nodes}
               edges={canvasGraph?.edges}
-              domainMeta={isAllModels ? undefined : domain}
+              domainMeta={isAllModels || showFullGraph ? undefined : domain}
               className="w-full h-full"
             />
           </div>
