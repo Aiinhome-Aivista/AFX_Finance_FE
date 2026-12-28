@@ -492,3 +492,14 @@ body {
 .bench-fade-in { animation: benchFadeIn .35s ease-out; }
 @keyframes benchFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .bench-fade-in { animation: none; } }
+
+/* Isolate below-the-fold heavy sections from main canvas layout/paint work */
+.cv-auto-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}
+@supports not (content-visibility: auto) {
+  .cv-auto-section {
+    contain: layout style paint;
+  }
+}

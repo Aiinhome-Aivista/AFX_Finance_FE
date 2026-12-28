@@ -107,4 +107,19 @@ http.interceptors.response.use(
   },
 )
 
+// Identical GETs issued while one is already in flight (React StrictMode, several components asking for the same thing)
+// share that one request. Nothing is cached afterwards, so later reads still see fresh data.
+const inflight = new Map()
+const rawGet = http.get.bind(http)
+http.get = (url, config = {}) => {
+  if (config.signal || config.noDedupe) return rawGet(url, config)
+  let ctx = ''
+  try { ctx = `${window.location.search}|${tokenStore.get()}|${sessionStorage.getItem('afx_current_workspace')}|${sessionStorage.getItem('afx_active_model_name')}` } catch { /* no window */ }
+  const key = `${url}|${JSON.stringify(config.params || {})}|${ctx}`
+  if (inflight.has(key)) return inflight.get(key)
+  const p = rawGet(url, config).finally(() => inflight.delete(key))
+  inflight.set(key, p)
+  return p
+}
+
 export default http
