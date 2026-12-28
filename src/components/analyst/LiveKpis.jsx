@@ -31,7 +31,7 @@ function Breakdown({ rows, derivedRows = {} }) {
               <span className="font-mono text-ink">
                 {r.share != null ? `${r.share}%` : r.value}
                 {shareChanged && <span className={`${RED_TEXT} ml-1`} data-testid="row-new">{d.share}%</span>}
-                {r.count != null ? ` · ${r.count}` : ''}
+                {r.count != null ? ` · ${r.count}${r.count_share != null ? ` (${r.count_share}%)` : ''}` : ''}
                 {countChanged && <span className={`${RED_TEXT} ml-1`} data-testid="row-new">{d.count}</span>}
                 {r.amount != null ? ` · ${fmtNum(r.amount)}` : ''}
                 {amountChanged && <span className={`${RED_TEXT} ml-1`} data-testid="row-new">{fmtNum(d.amount)}</span>}
@@ -95,6 +95,16 @@ function KpiCard({ k, derived, onEdit }) {
       )}
       <Breakdown rows={k.detail} derivedRows={derived?.rows} />
       {k.note && <p className="mt-2 text-[11px] text-muted">{k.note}</p>}
+      {k.calc?.length > 0 && (
+        <details className="mt-2 text-[11px] text-muted" data-testid={`calc-${k.key}`}>
+          <summary className="cursor-pointer font-semibold text-ink">Calculation details</summary>
+          <ul className="mt-1 space-y-0.5">
+            {k.calc.map((c) => <li key={c.label} className="flex justify-between gap-2"><span>{c.label}</span><span className="font-mono text-ink">{c.value}</span></li>)}
+            {k.period && <li className="flex justify-between gap-2"><span>Period</span><span className="font-mono text-ink">{k.period}</span></li>}
+            {k.sources?.length > 0 && <li>Source files: {k.sources.join(', ')}</li>}
+          </ul>
+        </details>
+      )}
       <p className="mt-2 text-[10px] text-muted/80">
         {k.formula}
         {k.columns?.length > 0 && <> · columns: {k.columns.join(', ')}</>}
@@ -138,7 +148,8 @@ function KpisLoading() {
 }
 
 export default function LiveKpis({ wf }) {
-  const q = useAsync(() => (wf ? analyst.kpis(wf) : Promise.resolve(null)), [wf])
+  const [asOf, setAsOf] = useState('')
+  const q = useAsync(() => (wf ? analyst.kpis(wf, false, asOf || undefined) : Promise.resolve(null)), [wf, asOf])
   const [busy, setBusy] = useState(false)
   const data = q.data
   const [edits, setEdits] = useState(() => loadWhatIf(wf)?.edits || {})
@@ -152,7 +163,7 @@ export default function LiveKpis({ wf }) {
   const refresh = async () => {
     setBusy(true)
     try {
-      q.setData(await analyst.kpis(wf, true))
+      q.setData(await analyst.kpis(wf, true, asOf || undefined))
     } finally {
       setBusy(false)
     }
@@ -174,6 +185,12 @@ export default function LiveKpis({ wf }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-muted">
+            Reporting date
+            <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} aria-label="Reporting date" title="Leave empty to use the dataset's own reporting date"
+              className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink" />
+          </label>
+          {asOf && <button type="button" onClick={() => setAsOf('')} className="text-[11px] font-semibold text-brand hover:underline">Use dataset date</button>}
           {edited && (
             <button type="button" onClick={() => setEdits({})} data-testid="reset-edits"
               className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-500 hover:bg-red-500/20">
@@ -186,6 +203,9 @@ export default function LiveKpis({ wf }) {
         </button>
         </div>
       </div>
+      {(() => { const n = (data.kpis || []).find((x) => x.snapshot_note)?.snapshot_note; return n ? (
+        <p className={`mb-2 rounded-lg border px-3 py-1.5 text-[11px] ${(data.kpis || []).some((x) => x.snapshot === 'future_simulation') ? 'border-amber-500/40 bg-amber-500/10 text-amber-700' : 'border-line bg-surface text-muted'}`} data-testid="kpi-snapshot">{n}</p>
+      ) : null })()}
       {data.note && <p className="rounded-lg border border-line bg-surface p-3 text-sm text-muted">{data.note}</p>}
       {!edited && <p className="mb-3 text-[11px] text-muted">Click a value (OAR, DSO, payment terms, credit concentration, dealers) to try a different one: dependent KPIs update in red beside the originals.</p>}
       {groups.map((g) => (

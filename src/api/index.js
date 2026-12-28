@@ -132,7 +132,7 @@ export const files = {
 export const analyst = {
   chat: (wf, question, history) => http.post(`/published/${wf}/chat`, { question, history }, { timeout: 3 * 60 * 1000 }).then(d),
   benchmarks: (wf, refresh) => http.get(`/published/${wf}/benchmarks`, { params: refresh ? { refresh: 1 } : {}, timeout: 150000 }).then(d),
-  kpis: (wf, refresh) => http.get(`/published/${wf}/kpis`, { params: refresh ? { refresh: 1 } : {}, timeout: 5 * 60 * 1000 }).then(d),
+  kpis: (wf, refresh, asOf) => http.get(`/published/${wf}/kpis`, { params: { ...(refresh ? { refresh: 1 } : {}), ...(asOf ? { as_of: asOf } : {}) }, timeout: 5 * 60 * 1000 }).then(d),
   businessValue: (wf) => http.get(`/published/${wf}/business-value`).then(d),
   dashboard: (wf, refresh) => http.get(`/published/${wf}/dashboard`, { params: refresh ? { refresh: 1 } : {}, timeout: 5 * 60 * 1000 }).then(d),
 }
