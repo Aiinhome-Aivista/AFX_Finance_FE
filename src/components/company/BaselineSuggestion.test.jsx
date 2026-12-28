@@ -44,4 +44,40 @@ describe('BaselineSuggestion', () => {
     render(<BaselineSuggestion name="Err" fetcher={() => Promise.reject(new Error('x'))} onUse={onUse} onClose={onClose} />)
     await waitFor(() => expect(screen.getByText(/not available right now/i)).toBeTruthy())
   })
+
+  it('switches to the web-search backup when the official result is incomplete, says so, and merges the result', async () => {
+    const primary = { company: 'Acme', status: 'no_official_site', years: [], needs_web_fallback: true }
+    const merged = { company: 'Acme', status: 'found', years: [{ label: 'FY 2024-25', currency: 'INR', drivers: {
+      revenueM: { value: 104500, sourceType: 'web', source_url: 'https://data.example.org/acme', quote: 'q' },
+      dso: { value: 50, sourceType: 'benchmark', basis: 'scaled' } } }], fallback: { used: true, status: 'found' }, needs_web_fallback: false }
+    let release
+    const fetcher = vi.fn((n, mode) => (mode === 'web' ? new Promise((r) => { release = () => r(merged) }) : Promise.resolve(primary)))
+    render(<BaselineSuggestion name="Acme" fetcher={fetcher} onUse={vi.fn()} onClose={vi.fn()} />)
+    await screen.findByTestId('baseline-fallback')
+    expect(screen.getByTestId('baseline-fallback').textContent).toContain('Official website data incomplete — searching public web sources for Acme')
+    release()
+    await screen.findByTestId('baseline-card')
+    expect(screen.getByText('Public web sources')).toBeTruthy()
+    expect(screen.getByText('₹1,04,500 Cr')).toBeTruthy()
+    expect(screen.getByText(/View web source/).getAttribute('href')).toBe('https://data.example.org/acme')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not search the web when the official result is complete; if both fail it says so and keeps manual entry', async () => {
+    const fetcher = vi.fn(() => Promise.resolve(DATA))
+    render(<BaselineSuggestion name="Acme" fetcher={fetcher} onUse={vi.fn()} onClose={vi.fn()} />)
+    await screen.findByTestId('baseline-card')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    cleanup()
+    const both = vi.fn((n, mode) => Promise.resolve(mode === 'web'
+      ? { status: 'no_data', years: [], fallback: { used: true, status: 'no_pages' } }
+      : { status: 'no_data', years: [], needs_web_fallback: true }))
+    render(<BaselineSuggestion name="Nope" fetcher={both} onUse={vi.fn()} onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText(/official website or in public web sources/i)).toBeTruthy())
+    expect(screen.getByText(/enter the figures manually/i)).toBeTruthy()
+    cleanup()
+    const failing = vi.fn((n, mode) => (mode === 'web' ? Promise.reject(new Error('x')) : Promise.resolve({ status: 'no_data', years: [], needs_web_fallback: true })))
+    render(<BaselineSuggestion name="Err" fetcher={failing} onUse={vi.fn()} onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText(/couldn't verify any figures/i)).toBeTruthy())  // the primary result is kept
+  })
 })

@@ -1,37 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Loader2, Minus, Plus, Send, TriangleAlert } from 'lucide-react'
-import Chart from './MiniCharts'
+import { ChevronDown, ChevronUp, Loader2, Minus, Plus, Send } from 'lucide-react'
+import ChatChart from './ChatChart'
+import Markdown from './Markdown'
 import { analyst } from '../../api'
 
 const pretty = (s) => String(s ?? '').replace(/_/g, ' ')
 const cell = (v) => (typeof v === 'number' ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : v ?? '—')
 
-// Plain-language description of the validated query that produced an answer, so the analyst can check it.
-function describeSpec(spec) {
-  if (!spec) return null
-  const parts = [`Table: ${spec.table}`]
-  parts.push(
-    'Calculated: ' + spec.metrics.map((m) => `${m.fn}${m.column ? ` of ${pretty(m.column)}` : ' of rows'}`).join(', '),
-  )
-  if (spec.group_by?.length) parts.push('Grouped by: ' + spec.group_by.map((g) => pretty(g.column) + (g.bucket ? ` (${g.bucket})` : '')).join(', '))
-  if (spec.filters?.length) parts.push('Filtered: ' + spec.filters.map((f) => `${pretty(f.column)} ${f.op} ${JSON.stringify(f.value)}`).join(' and '))
-  return parts
-}
-
 function AssistantMessage({ m, onAsk }) {
   const rows = m.table?.rows || []
-  const spec = describeSpec(m.spec)
   return (
     <div className="max-w-[92%] space-y-2 rounded-2xl rounded-tl-sm border border-line bg-surface2 px-4 py-3 text-sm text-ink">
-      <p className={m.unanswerable ? 'text-muted' : ''}>{m.content}</p>
-      {m.chart && (
-        <div className="max-w-md rounded-xl border border-line bg-surface p-2 shadow-2xs">
-          <p className="px-1 text-[11px] font-semibold text-muted">{pretty(m.chart.title)}</p>
-          <div className="h-44 w-full">
-            <Chart chart={m.chart} />
-          </div>
-        </div>
-      )}
+      <Markdown text={m.content} className={m.unanswerable ? 'text-muted' : ''} />
+      {m.chart && <ChatChart chart={m.chart} />}
       {rows.length > 1 && (
         <details className="text-xs">
           <summary className="cursor-pointer font-semibold text-brand">View table ({rows.length} rows)</summary>
@@ -48,18 +29,6 @@ function AssistantMessage({ m, onAsk }) {
             </table>
           </div>
         </details>
-      )}
-      {spec && (
-        <details className="text-xs text-muted">
-          <summary className="cursor-pointer font-semibold">How this was calculated</summary>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4">
-            {spec.map((p) => <li key={p}>{p}</li>)}
-            {m.matchedRows != null && <li>{m.matchedRows.toLocaleString()} matching records</li>}
-          </ul>
-        </details>
-      )}
-      {m.notes?.length > 0 && (
-        <p className="flex gap-1.5 text-xs text-warn"><TriangleAlert size={13} className="mt-0.5 shrink-0" />{m.notes.join('; ')}</p>
       )}
       {m.followUps?.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pt-1">
@@ -96,8 +65,8 @@ export default function AnalystChatDock({ wf, modelName, version }) {
     try {
       const r = await analyst.chat(wf, question, history)
       setMessages((p) => [...p, {
-        role: 'assistant', content: r.answer, table: r.table, chart: r.chart, spec: r.spec, matchedRows: r.matched_rows,
-        notes: r.notes, followUps: r.follow_ups, unanswerable: r.unanswerable,
+        role: 'assistant', content: r.answer, table: r.table, chart: r.chart,
+        followUps: r.follow_ups, unanswerable: r.unanswerable,
       }])
     } catch (e) {
       setMessages((p) => [...p, { role: 'assistant', content: e.message || 'Something went wrong.', unanswerable: true, followUps: [] }])
@@ -139,7 +108,11 @@ export default function AnalystChatDock({ wf, modelName, version }) {
                 <AssistantMessage key={i} m={m} onAsk={ask} />
               ),
             )}
-            {busy && <p className="flex items-center gap-2 text-xs text-muted"><Loader2 size={14} className="animate-spin" />Working it out from the data…</p>}
+            {busy && <p role="status" aria-label="Loading answer" className="flex items-center gap-1 px-1 py-2">
+                {[0, 150, 300].map((d) => (
+                  <span key={d} className="h-2 w-2 animate-bounce rounded-full bg-brand/70" style={{ animationDelay: `${d}ms` }} />
+                ))}
+              </p>}
             <div ref={endRef} />
           </div>
         )}

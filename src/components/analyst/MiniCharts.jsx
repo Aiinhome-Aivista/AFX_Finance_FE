@@ -515,7 +515,7 @@ export default function Chart({ chart }) {
 
       {chart.type === 'combo' && <ComboChart data={chart.data} isLarge={isLarge} onHover={handleHover} onLeave={handleLeave} />}
       {chart.type === 'pie' && <PieChartWithCallouts data={chart.data} onHover={handleHover} onLeave={handleLeave} />}
-      {chart.type === 'horizontal_bar' && <HorizontalBarChart data={chart.data} onHover={handleHover} onLeave={handleLeave} />}
+      {(chart.type === 'horizontal_bar' || chart.type === 'bar') && <HorizontalBarChart data={chart.data} onHover={handleHover} onLeave={handleLeave} />}
       {chart.type === 'grouped_bar' && (
         <GroupedBarChart data={chart.data} series={chart.series} isLarge={isLarge} onHover={handleHover} onLeave={handleLeave} />
       )}

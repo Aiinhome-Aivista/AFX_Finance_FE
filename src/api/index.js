@@ -10,7 +10,8 @@ export const auth = {
   me: () => http.get('/auth/me').then(d),
   searchCompanies: (q) => http.get('/company-search', { params: { q } }).then(d),
   // reads the company's official filings/website; slow (it fetches and reads documents), so a long timeout
-  companyBaseline: (name, website, signal) => http.get('/company-baseline', { params: { name, ...(website ? { website } : {}) }, timeout: 90000, signal }).then(d),
+  // mode 'web' = the same lookup plus the public web-search backup (only runs when the official result is incomplete)
+  companyBaseline: (name, website, signal, mode) => http.get('/company-baseline', { params: { name, ...(website ? { website } : {}), ...(mode ? { mode } : {}) }, timeout: 90000, signal }).then(d),
 }
 export const apps = {
   list: () => http.get('/apps').then(d),
