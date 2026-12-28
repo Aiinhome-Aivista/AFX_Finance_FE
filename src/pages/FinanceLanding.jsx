@@ -447,8 +447,8 @@ export default function FinanceLanding() {
          ========================================================================= */}
           <div className="relative mb-5 overflow-hidden rounded-3xl border border-line bg-gradient-to-br from-surface via-surface to-surface2 p-6 sm:p-8 shadow-card">
             {/* Ambient subtle glow background */}
-            <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-brand/10 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-24 -left-24 h-96 w-96 rounded-full bg-indigo-500/10 blur-3xl" />
+            <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full" style={{ background: 'radial-gradient(circle, rgb(var(--brand, 16 185 129) / 0.12) 0%, transparent 70%)' }} />
+            <div className="pointer-events-none absolute -bottom-24 -left-24 h-96 w-96 rounded-full" style={{ background: 'radial-gradient(circle, rgba(99,102,241,0.12) 0%, transparent 70%)' }} />
 
             <div className="relative z-10 max-w-5xl">
 
@@ -476,7 +476,7 @@ export default function FinanceLanding() {
           {/* =========================================================================
           DOMAIN TABS & TOOLBAR CONTROLS
          ========================================================================= */}
-          <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-line bg-surface/70 p-3 sm:p-4 backdrop-blur shadow-2xs">
+          <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-3 sm:p-4 shadow-2xs">
             {/* Domain Tabs Navigation (Multi-row, full text, normal font size, single active color, no badges) */}
             {/* [GENIE | 2026-12-08 17:10 IST] guide anchors: domain tabs + graph */}
             <div data-genie="domain-tabs" className="flex flex-wrap items-center gap-2 sm:gap-2.5 select-none">
@@ -846,7 +846,7 @@ export default function FinanceLanding() {
           END-TO-END OPERATIONAL CYCLES (BOTTOM SECTION)
          ========================================================================= */}
           {activeFlows.length > 0 && (
-            <details className="mt-5 rounded-2xl border border-line bg-surface shadow-card overflow-hidden group" open>
+            <details className="cv-auto-section mt-5 rounded-2xl border border-line bg-surface shadow-card overflow-hidden group" open>
               <summary className="cursor-pointer px-5 py-4 text-sm sm:text-base font-bold text-ink flex items-center justify-between select-none hover:bg-surface2 transition">
                 <div className="flex items-center gap-2.5">
                   <span className="grid h-6 w-6 place-items-center rounded-md bg-brand/10 text-brand text-xs font-bold transition-transform group-open:rotate-90">

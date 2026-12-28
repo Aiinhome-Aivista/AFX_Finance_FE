@@ -132,7 +132,7 @@ export default function Layout({ children, wide, headerAction, onNext, nextLabel
   return (
     <div className={`flex flex-col bg-bg text-ink selection:bg-[#10b981] selection:text-black ${fullBleed ? 'h-screen max-h-screen overflow-hidden' : 'min-h-full'}`}>
       {/* Persistent Clean White Header with Chevron Progress Tracker (MOM Step 2) */}
-      <header className="sticky top-0 z-50 border-b border-line bg-surface/95 backdrop-blur shadow-xs">
+      <header className="sticky top-0 z-50 border-b border-line bg-surface shadow-xs">
         <div className={`flex h-16 items-center justify-between gap-3 px-3 sm:px-6 ${fullBleed ? 'w-full max-w-full' : wide ? 'mx-auto max-w-[1850px]' : 'mx-auto max-w-6xl'}`}>
           {/* Brand Logo & Name */}
           <Link

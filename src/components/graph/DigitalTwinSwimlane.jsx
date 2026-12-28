@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Pause, RotateCcw, AlertTriangle, ShieldAlert, UserCheck, Clock, CheckCircle } from 'lucide-react'
+import { useTheme } from '../../context/ThemeContext'
 
 function esc(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -453,11 +454,90 @@ function buildSwimlaneSvgString(model, opts = {}) {
     return cx(colOf(i)) + (isDec(i) ? 74 : BW / 2)
   }
 
+  const isDark = Boolean(opts.isDark)
+  const pal = isDark
+    ? {
+        bg: '#22272E',
+        laneOdd: '#262C34',
+        laneEven: '#2B323B',
+        laneStroke: '#3D4652',
+        agentHdrBg: '#2D2647',
+        agentHdrBorder: '#5B4B8A',
+        agentHdrText: '#DDD6FE',
+        agentSubText: '#C4B5FD',
+        humanHdrBg: '#2E3540',
+        humanHdrBorder: '#48505A',
+        humanHdrText: '#F1F5F9',
+        mutedText: '#94A3B8',
+        edgeLabelFill: '#34D399',
+        edgeLabelHalo: '#22272E',
+        circleFill: '#262C34',
+        circleText: '#34D399',
+        startFill: '#064E3B',
+        startText: '#A7F3D0',
+        endFill: '#451A03',
+        endText: '#FDE68A',
+        nodeFill: '#323A45',
+        nodeStroke: '#10B981',
+        nodeText: '#F8FAFC',
+        hitlFill: '#3E2D14',
+        hitlStroke: '#F59E0B',
+        hitlText: '#FEF3C7',
+        agentFill: '#2E2749',
+        agentStroke: '#A78BFA',
+        agentText: '#EDE9FE',
+        chipBorder: '#48505A',
+        hitlChipBg: '#5C3D12',
+        hitlChipText: '#FDE68A',
+        agentChipBg: '#3D3166',
+        agentChipText: '#DDD6FE',
+        icomFill: '#34D399',
+        icomHalo: '#22272E',
+      }
+    : {
+        bg: '#FFFFFF',
+        laneOdd: '#FFFFFF',
+        laneEven: '#F8FAFC',
+        laneStroke: '#E2E8F0',
+        agentHdrBg: '#F5F3FF',
+        agentHdrBorder: '#DDD6FE',
+        agentHdrText: '#6D28D9',
+        agentSubText: '#7C3AED',
+        humanHdrBg: '#F1F5F9',
+        humanHdrBorder: '#E2E8F0',
+        humanHdrText: '#0F172A',
+        mutedText: '#64748B',
+        edgeLabelFill: '#047857',
+        edgeLabelHalo: '#FFFFFF',
+        circleFill: '#FFFFFF',
+        circleText: '#047857',
+        startFill: '#ECFDF5',
+        startText: '#065F46',
+        endFill: '#FEF3C7',
+        endText: '#92400E',
+        nodeFill: '#FFFFFF',
+        nodeStroke: '#10B981',
+        nodeText: '#0F172A',
+        hitlFill: '#FFFBEB',
+        hitlStroke: '#F59E0B',
+        hitlText: '#78350F',
+        agentFill: '#F5F3FF',
+        agentStroke: '#8B5CF6',
+        agentText: '#4C1D95',
+        chipBorder: '#E2E8F0',
+        hitlChipBg: '#FEF3C7',
+        hitlChipText: '#B45309',
+        agentChipBg: '#EDE9FE',
+        agentChipText: '#5B21B6',
+        icomFill: '#059669',
+        icomHalo: '#FFFFFF',
+      }
+
   const sv = []
-  sv.push(`<svg id="twinSvgRoot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" style="display:block;width:100%;height:auto;background:#FFFFFF;font-family:Inter,system-ui,sans-serif">`)
+  sv.push(`<svg id="twinSvgRoot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" style="display:block;width:100%;height:auto;background:${pal.bg};font-family:Inter,system-ui,sans-serif">`)
   sv.push(`<defs><marker id="ar${opts.mid || 'x'}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#10B981"/></marker></defs>`)
 
-  // Lane bands per row (Light theme: crisp white and soft slate alternating)
+  // Lane bands per row
   for (let r = 0; r < rows; r++) {
     rowLanes[r].forEach((ln, li) => {
       const y = laneY(r, ln)
@@ -465,12 +545,12 @@ function buildSwimlaneSvgString(model, opts = {}) {
       const ag = isAgent ? agentsList.find((a) => '🤖 ' + a.n === ln || a.n === ln) : null
 
       // Row background
-      sv.push(`<rect x="8" y="${y}" width="${W - 16}" height="${LH}" fill="${li % 2 ? '#FFFFFF' : '#F8FAFC'}" stroke="#E2E8F0" stroke-width="1"/>`)
+      sv.push(`<rect x="8" y="${y}" width="${W - 16}" height="${LH}" fill="${li % 2 ? pal.laneOdd : pal.laneEven}" stroke="${pal.laneStroke}" stroke-width="1"/>`)
 
       // Left Column Actor Header
-      const headerBg = isAgent ? '#F5F3FF' : '#F1F5F9'
-      const headerBorder = isAgent ? '#DDD6FE' : '#E2E8F0'
-      const headerTextColor = isAgent ? '#6D28D9' : '#0F172A'
+      const headerBg = isAgent ? pal.agentHdrBg : pal.humanHdrBg
+      const headerBorder = isAgent ? pal.agentHdrBorder : pal.humanHdrBorder
+      const headerTextColor = isAgent ? pal.agentHdrText : pal.humanHdrText
 
       sv.push(`<rect x="8" y="${y}" width="${LBL}" height="${LH}" fill="${headerBg}" stroke="${headerBorder}" stroke-width="1"${ag ? `><title>${esc(ag.onto)} — ${esc(ag.hitl || 'autonomous')}</title></rect>` : '/>'}`)
 
@@ -483,11 +563,11 @@ function buildSwimlaneSvgString(model, opts = {}) {
         sv.push(`<text x="${8 + LBL / 2}" y="${sy + k * 14 + 4}" text-anchor="middle" style="font:700 ${isAgent ? '10.5' : '11'}px Inter,system-ui;fill:${headerTextColor}">${esc(w)}</text>`)
       })
       if (ag && ag.onto) {
-        sv.push(`<text x="${8 + LBL / 2}" y="${sy + nm.length * 14 + 2}" text-anchor="middle" style="font:600 7.8px Inter,system-ui;fill:#7C3AED">${esc(ag.onto.split('—')[0].trim().slice(0, 24))}</text>`)
+        sv.push(`<text x="${8 + LBL / 2}" y="${sy + nm.length * 14 + 2}" text-anchor="middle" style="font:600 7.8px Inter,system-ui;fill:${pal.agentSubText}">${esc(ag.onto.split('—')[0].trim().slice(0, 24))}</text>`)
       }
     })
     if (r > 0) {
-      sv.push(`<text x="${8 + LBL / 2}" y="${rowTop(r) - 10}" text-anchor="middle" style="font:600 9px Inter,system-ui;fill:#64748B">…flow continues</text>`)
+      sv.push(`<text x="${8 + LBL / 2}" y="${rowTop(r) - 10}" text-anchor="middle" style="font:600 9px Inter,system-ui;fill:${pal.mutedText}">…flow continues</text>`)
     }
   }
 
@@ -582,61 +662,61 @@ function buildSwimlaneSvgString(model, opts = {}) {
     sv.push(`<path d="${d}" fill="none" stroke="#10B981" stroke-width="1.8" marker-end="url(#ar${opts.mid || 'x'})" opacity="0.95"/>`)
   })
 
-  // Labels with white backdrop halo for clean reading
+  // Labels with theme-matched backdrop halo for clean reading
   labels.forEach((L) => {
-    sv.push(`<text x="${L[0]}" y="${L[1]}" text-anchor="middle" style="font:700 9.5px Inter,system-ui;fill:#047857;paint-order:stroke;stroke:#FFFFFF;stroke-width:4px">${esc(L[2])}</text>`)
+    sv.push(`<text x="${L[0]}" y="${L[1]}" text-anchor="middle" style="font:700 9.5px Inter,system-ui;fill:${pal.edgeLabelFill};paint-order:stroke;stroke:${pal.edgeLabelHalo};stroke-width:4px">${esc(L[2])}</text>`)
   })
 
   circles.forEach((c) => {
-    sv.push(`<circle cx="${c[0]}" cy="${c[1]}" r="8.5" fill="#FFFFFF" stroke="#10B981" stroke-width="1.5"><title>${esc(c[3])}</title></circle><text x="${c[0]}" y="${c[1] + 3.2}" text-anchor="middle" style="font:800 8px Inter,system-ui;fill:#047857">${esc(c[2])}</text>`)
+    sv.push(`<circle cx="${c[0]}" cy="${c[1]}" r="8.5" fill="${pal.circleFill}" stroke="#10B981" stroke-width="1.5"><title>${esc(c[3])}</title></circle><text x="${c[0]}" y="${c[1] + 3.2}" text-anchor="middle" style="font:800 8px Inter,system-ui;fill:${pal.circleText}">${esc(c[2])}</text>`)
   })
 
-  // Start & End pills (Crisp light badges)
+  // Start & End pills
   const s0y = cy(0)
-  sv.push(`<rect x="${cx(0) - 34}" y="${s0y - 15}" width="68" height="30" rx="15" fill="#ECFDF5" stroke="#10B981" stroke-width="1.8"/><text x="${cx(0)}" y="${s0y + 4.5}" text-anchor="middle" style="font:800 10.5px Inter,system-ui;fill:#065F46">START</text>`)
+  sv.push(`<rect x="${cx(0) - 34}" y="${s0y - 15}" width="68" height="30" rx="15" fill="${pal.startFill}" stroke="#10B981" stroke-width="1.8"/><text x="${cx(0)}" y="${s0y + 4.5}" text-anchor="middle" style="font:800 10.5px Inter,system-ui;fill:${pal.startText}">START</text>`)
   sv.push(`<path d="${elbow(cx(0) + 34, s0y, boxL(0), cy(0))}" fill="none" stroke="#10B981" stroke-width="1.8" marker-end="url(#ar${opts.mid || 'x'})"/>`)
-  sv.push(`<rect x="${endX - 32}" y="${endY - 15}" width="64" height="30" rx="15" fill="#FEF3C7" stroke="#F59E0B" stroke-width="1.8"/><text x="${endX}" y="${endY + 4.5}" text-anchor="middle" style="font:800 10.5px Inter,system-ui;fill:#92400E">END</text>`)
+  sv.push(`<rect x="${endX - 32}" y="${endY - 15}" width="64" height="30" rx="15" fill="${pal.endFill}" stroke="#F59E0B" stroke-width="1.8"/><text x="${endX}" y="${endY + 4.5}" text-anchor="middle" style="font:800 10.5px Inter,system-ui;fill:${pal.endText}">END</text>`)
 
-  // Step nodes in WHITE palette
+  // Step nodes
   steps.forEach((s, i) => {
     const x = cx(colOf(i))
     const y = cy(i)
     const isAgent = s.agent && s.act !== 'assist'
 
     // Node background and border styling
-    let fill = '#FFFFFF'
-    let stroke = '#10B981'
-    let txtFill = '#0F172A'
+    let fill = pal.nodeFill
+    let stroke = pal.nodeStroke
+    let txtFill = pal.nodeText
 
     if (s.hitl) {
-      fill = '#FFFBEB' // soft warm amber
-      stroke = '#F59E0B' // amber
-      txtFill = '#78350F'
+      fill = pal.hitlFill
+      stroke = pal.hitlStroke
+      txtFill = pal.hitlText
     } else if (isAgent) {
-      fill = '#F5F3FF' // soft lavender
-      stroke = '#8B5CF6' // violet
-      txtFill = '#4C1D95'
+      fill = pal.agentFill
+      stroke = pal.agentStroke
+      txtFill = pal.agentText
     }
 
     const tip = esc(s.label) + (s.hitl ? ' — HITL: ' + esc(s.hitlWhy || 'approval') : '') + (s.agent ? ' — agent step' : '')
-    const hitlAttr = s.hitl ? ` data-hitl="1" data-step-idx="${i}" style="cursor:pointer;filter:drop-shadow(0 2px 4px rgba(245,158,11,0.15))"` : ''
+    const hitlAttr = s.hitl ? ` data-hitl="1" data-step-idx="${i}" style="cursor:pointer"` : ''
 
     if (s.type === 'decision') {
-      sv.push(`<g class="swimlane-node-group"${hitlAttr}><polygon data-step="${i}" points="${x},${y - 30} ${x + 74},${y} ${x},${y + 30} ${x - 74},${y}" fill="${fill}" stroke="${stroke}" stroke-width="1.8"${s.hitl ? ' stroke-dasharray="5 3"' : ''} style="filter:drop-shadow(0 1px 2px rgba(0,0,0,0.06))"><title>${tip}</title></polygon>`)
+      sv.push(`<g class="swimlane-node-group"${hitlAttr}><polygon data-step="${i}" points="${x},${y - 30} ${x + 74},${y} ${x},${y + 30} ${x - 74},${y}" fill="${fill}" stroke="${stroke}" stroke-width="1.8"${s.hitl ? ' stroke-dasharray="5 3"' : ''}><title>${tip}</title></polygon>`)
       const wd = wrap(s.label, 17).slice(0, 2)
       wd.forEach((w, k) => {
         sv.push(`<text x="${x}" y="${y - 4 + k * 11 + (wd.length === 1 ? 4 : 0)}" text-anchor="middle" style="font:700 8.8px Inter,system-ui;fill:${txtFill};pointer-events:none">${esc(w)}</text>`)
       })
       let dc = null
-      if (s.hitl) dc = ['#FEF3C7', '#B45309', 'HITL: ' + (s.hitlWhy || 'approval').slice(0, 16)]
-      else if (isAgent) dc = ['#EDE9FE', '#6D28D9', 'AGENT — autonomous']
-      else if (s.act === 'assist') dc = ['#EDE9FE', '#6D28D9', 'Assist · human leads']
+      if (s.hitl) dc = [pal.hitlChipBg, pal.hitlChipText, 'HITL: ' + (s.hitlWhy || 'approval').slice(0, 16)]
+      else if (isAgent) dc = [pal.agentChipBg, pal.agentChipText, 'AGENT — autonomous']
+      else if (s.act === 'assist') dc = [pal.agentChipBg, pal.agentChipText, 'Assist · human leads']
       if (dc) {
-        sv.push(`<rect x="${x - 52}" y="${y + 31}" width="104" height="12" rx="6" fill="${dc[0]}" stroke="#E2E8F0"/><text x="${x}" y="${y + 40}" text-anchor="middle" style="font:700 7.4px Inter,system-ui;fill:${dc[1]};pointer-events:none">${esc(dc[2])}</text>`)
+        sv.push(`<rect x="${x - 52}" y="${y + 31}" width="104" height="12" rx="6" fill="${dc[0]}" stroke="${pal.chipBorder}"/><text x="${x}" y="${y + 40}" text-anchor="middle" style="font:700 7.4px Inter,system-ui;fill:${dc[1]};pointer-events:none">${esc(dc[2])}</text>`)
       }
       sv.push(`</g>`)
     } else {
-      sv.push(`<g class="swimlane-node-group"${hitlAttr}><rect data-step="${i}" x="${x - BW / 2}" y="${y - BH / 2}" width="${BW}" height="${BH}" rx="9" fill="${fill}" stroke="${stroke}" stroke-width="${s.type === 'approval' ? 2.4 : 1.6}"${s.hitl ? ' stroke-dasharray="5 3"' : ''} style="filter:drop-shadow(0 1px 3px rgba(0,0,0,0.05))"><title>${tip}</title></rect>`)
+      sv.push(`<g class="swimlane-node-group"${hitlAttr}><rect data-step="${i}" x="${x - BW / 2}" y="${y - BH / 2}" width="${BW}" height="${BH}" rx="9" fill="${fill}" stroke="${stroke}" stroke-width="${s.type === 'approval' ? 2.4 : 1.6}"${s.hitl ? ' stroke-dasharray="5 3"' : ''}><title>${tip}</title></rect>`)
       if (s.type === 'approval') {
         sv.push(`<rect x="${x - BW / 2}" y="${y - BH / 2}" width="${BW}" height="6" rx="3" fill="${stroke}"/>`)
       }
@@ -647,9 +727,9 @@ function buildSwimlaneSvgString(model, opts = {}) {
       })
       const chipY = y + BH / 2 - 16
       let cc = null
-      if (s.hitl) cc = ['#FEF3C7', '#B45309', 'HITL — ' + (s.hitlWhy || 'approval').slice(0, 26)]
-      else if (isAgent) cc = ['#EDE9FE', '#5B21B6', 'AGENT — autonomous']
-      else if (s.act === 'assist') cc = ['#EDE9FE', '#6D28D9', 'AGENT-ASSISTED · human leads']
+      if (s.hitl) cc = [pal.hitlChipBg, pal.hitlChipText, 'HITL — ' + (s.hitlWhy || 'approval').slice(0, 26)]
+      else if (isAgent) cc = [pal.agentChipBg, pal.agentChipText, 'AGENT — autonomous']
+      else if (s.act === 'assist') cc = [pal.agentChipBg, pal.agentChipText, 'AGENT-ASSISTED · human leads']
       if (cc) {
         sv.push(`<rect x="${x - BW / 2 + 6}" y="${chipY}" width="${BW - 12}" height="13" rx="6.5" fill="${cc[0]}"/><text x="${x}" y="${chipY + 9.5}" text-anchor="middle" style="font:700 7.6px Inter,system-ui;fill:${cc[1]};pointer-events:none">${esc(cc[2])}</text>`)
       }
@@ -657,11 +737,11 @@ function buildSwimlaneSvgString(model, opts = {}) {
     }
 
     // Step index number
-    sv.push(`<text x="${x - BW / 2 + 4}" y="${y - BH / 2 - 4}" style="font:800 8.5px Inter,system-ui;fill:#64748B">${i + 1}</text>`)
+    sv.push(`<text x="${x - BW / 2 + 4}" y="${y - BH / 2 - 4}" style="font:800 8.5px Inter,system-ui;fill:${pal.mutedText}">${i + 1}</text>`)
 
     // Ontology Anchor Label
     if (s.icom) {
-      sv.push(`<text x="${x}" y="${y - BH / 2 - 12}" text-anchor="middle" style="font:700 8.2px Inter,system-ui;fill:#059669;paint-order:stroke;stroke:#FFFFFF;stroke-width:3px">${esc(s.icom)}</text>`)
+      sv.push(`<text x="${x}" y="${y - BH / 2 - 12}" text-anchor="middle" style="font:700 8.2px Inter,system-ui;fill:${pal.icomFill};paint-order:stroke;stroke:${pal.icomHalo};stroke-width:3px">${esc(s.icom)}</text>`)
     }
   })
 
@@ -676,6 +756,8 @@ export default function DigitalTwinSwimlane({
   fitMode: propFitMode,
   setFitMode: propSetFitMode,
 }) {
+  const { theme } = useTheme()
+  const isDark = theme === 'dark'
   const [internalFitMode, setInternalFitMode] = useState('fit')
   const fitMode = propFitMode !== undefined ? propFitMode : internalFitMode
   const setFitMode = propSetFitMode || setInternalFitMode
@@ -717,8 +799,8 @@ export default function DigitalTwinSwimlane({
   }, [slug, domainName])
 
   const { svgHtml, width: svgWidth } = useMemo(() => {
-    return buildSwimlaneSvgString(model, { mid: 'tw' })
-  }, [model])
+    return buildSwimlaneSvgString(model, { mid: 'tw', isDark })
+  }, [model, isDark])
 
   // Reactively enforce Fit Width vs. Actual Size on the live SVG
   useEffect(() => {
@@ -1115,16 +1197,16 @@ export default function DigitalTwinSwimlane({
   }
 
   return (
-    <div className="relative w-full flex flex-col font-sans text-slate-800 bg-white select-none">
-      {/* Main Swimlane SVG Canvas (Pure White Background) */}
+    <div className="relative w-full flex flex-col font-sans text-ink bg-surface select-none">
+      {/* Main Swimlane SVG Canvas */}
       <div
         ref={containerRef}
-        className="relative w-full bg-white overflow-x-auto overflow-y-auto"
+        className="relative w-full bg-surface overflow-x-auto overflow-y-auto"
         style={{
           minHeight: '520px',
           maxHeight: 'calc(100vh - 360px)',
-          colorScheme: 'light',
-          scrollbarColor: '#CBD5E1 #F8FAFC',
+          colorScheme: isDark ? 'dark' : 'light',
+          scrollbarColor: isDark ? '#48505A #22272E' : '#CBD5E1 #F8FAFC',
         }}
       >
         <div
@@ -1132,7 +1214,7 @@ export default function DigitalTwinSwimlane({
             width: fitMode === 'fit' ? '100%' : `${svgWidth}px`,
             minWidth: fitMode === 'fit' ? '0' : `${svgWidth}px`,
             maxWidth: fitMode === 'fit' ? '100%' : 'none',
-            backgroundColor: '#FFFFFF',
+            backgroundColor: isDark ? '#22272E' : '#FFFFFF',
             transition: 'width 0.2s ease-in-out',
           }}
           dangerouslySetInnerHTML={{ __html: svgHtml }}
@@ -1152,18 +1234,18 @@ export default function DigitalTwinSwimlane({
           >
             {/* Top Arrow Pointer when placed below the node */}
             {activeTooltip.placeBelow && (
-              <div className="w-0 h-0 border-x-6 border-x-transparent border-b-6 border-b-amber-300 mx-auto" />
+              <div className="w-0 h-0 border-x-6 border-x-transparent border-b-6 border-b-amber-300 dark:border-b-amber-500/60 mx-auto" />
             )}
 
-            <div className="w-80 rounded-xl border border-amber-300 bg-white p-3.5 shadow-xl text-slate-800 text-xs space-y-2.5">
+            <div className="w-80 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-surface p-3.5 shadow-xl text-ink text-xs space-y-2.5">
               {/* Header */}
-              <div className="flex items-start justify-between gap-2 border-b border-amber-100 pb-2">
-                <div className="flex items-center gap-1.5 text-amber-700 font-bold">
+              <div className="flex items-start justify-between gap-2 border-b border-amber-100 dark:border-amber-500/20 pb-2">
+                <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-bold">
                   <ShieldAlert size={16} className="text-amber-500 shrink-0" />
                   <span className="text-xs uppercase tracking-wider">Policy Escalation Point</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
                     Step {activeTooltip.stepIdx + 1}
                   </span>
                   <button
@@ -1172,7 +1254,7 @@ export default function DigitalTwinSwimlane({
                       e.stopPropagation()
                       setActiveTooltip(null)
                     }}
-                    className="text-slate-400 hover:text-slate-700 font-bold px-1 rounded hover:bg-slate-100 text-xs leading-none"
+                    className="text-muted hover:text-ink font-bold px-1 rounded hover:bg-surface2 text-xs leading-none"
                     title="Close"
                   >
                     ✕
@@ -1182,10 +1264,10 @@ export default function DigitalTwinSwimlane({
 
               {/* Title & Description */}
               <div>
-                <h5 className="font-bold text-slate-900 text-sm leading-snug">
+                <h5 className="font-bold text-ink text-sm leading-snug">
                   {activeTooltip.step.label}
                 </h5>
-                <p className="text-[11px] text-slate-600 mt-1">
+                <p className="text-[11px] text-muted mt-1">
                   {activeTooltip.step.hitlWhy === 'policy tolerance check'
                     ? 'Automated pipeline halts when metrics exceed defined tolerance limits or policy thresholds.'
                     : `Manual governance required: ${activeTooltip.step.hitlWhy || 'Mandatory policy approval'}`}
@@ -1193,31 +1275,31 @@ export default function DigitalTwinSwimlane({
               </div>
 
               {/* Specific Escalation Parameters */}
-              <div className="bg-amber-50/70 border border-amber-200/80 rounded-lg p-2.5 space-y-1.5 text-[11px]">
+              <div className="bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 rounded-lg p-2.5 space-y-1.5 text-[11px]">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Assigned Role:</span>
-                  <span className="font-bold text-slate-800 flex items-center gap-1">
-                    <UserCheck size={12} className="text-amber-600" />
+                  <span className="text-muted font-medium">Assigned Role:</span>
+                  <span className="font-bold text-ink flex items-center gap-1">
+                    <UserCheck size={12} className="text-amber-500" />
                     {activeTooltip.step.lane}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Trigger Rule:</span>
-                  <span className="font-semibold text-amber-800">
+                  <span className="text-muted font-medium">Trigger Rule:</span>
+                  <span className="font-semibold text-amber-800 dark:text-amber-300">
                     Variance &gt; 5% or Policy Breach
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">Approval SLA:</span>
-                  <span className="font-semibold text-slate-700 flex items-center gap-1">
-                    <Clock size={12} className="text-slate-500" />
+                  <span className="text-muted font-medium">Approval SLA:</span>
+                  <span className="font-semibold text-ink flex items-center gap-1">
+                    <Clock size={12} className="text-muted" />
                     4 Hours
                   </span>
                 </div>
                 {activeTooltip.step.icom && (
-                  <div className="flex items-center justify-between pt-1 border-t border-amber-200/50">
-                    <span className="text-slate-500 font-medium">Governance Node:</span>
-                    <span className="font-bold text-emerald-700">
+                  <div className="flex items-center justify-between pt-1 border-t border-amber-200/50 dark:border-amber-500/20">
+                    <span className="text-muted font-medium">Governance Node:</span>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400">
                       {activeTooltip.step.icom}
                     </span>
                   </div>
@@ -1225,8 +1307,8 @@ export default function DigitalTwinSwimlane({
               </div>
 
               {/* Status footer */}
-              <div className="flex items-center justify-between pt-1 text-[10px] text-slate-500">
-                <span className="flex items-center gap-1 text-emerald-600 font-medium">
+              <div className="flex items-center justify-between pt-1 text-[10px] text-muted">
+                <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
                   <CheckCircle size={11} /> Governed Knowledge Graph Active
                 </span>
                 <span className="italic">HITL Policy Validated</span>
@@ -1235,7 +1317,7 @@ export default function DigitalTwinSwimlane({
 
             {/* Bottom Arrow Pointer when placed above the node */}
             {!activeTooltip.placeBelow && (
-              <div className="w-0 h-0 border-x-6 border-x-transparent border-t-6 border-t-amber-300 mx-auto" />
+              <div className="w-0 h-0 border-x-6 border-x-transparent border-t-6 border-t-amber-300 dark:border-t-amber-500/60 mx-auto" />
             )}
           </div>
         )}

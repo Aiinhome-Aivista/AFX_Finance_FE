@@ -1,15 +1,30 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef } from 'react'
-import { computeDynamicLayout, computeLayout, DOMMETA, FLOWS, ORDER, applyClusterOffsets } from '../../lib/ontologyData'
+import { computeDynamicLayout, computeLayout, DOMMETA, FLOWS, applyClusterOffsets } from '../../lib/ontologyData'
 import { useTheme } from '../../context/ThemeContext'
 import { Layers, Maximize2, Minimize2, RotateCcw, Search, X, ZoomIn, ZoomOut } from 'lucide-react'
 
+function roundedRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + rad, y)
+  ctx.lineTo(x + w - rad, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
+  ctx.lineTo(x + w, y + h - rad)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+  ctx.lineTo(x + rad, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
+  ctx.lineTo(x, y + rad)
+  ctx.quadraticCurveTo(x, y, x + rad, y)
+  ctx.closePath()
+}
+
 /**
- * High-performance, pixel-perfect SVG visualizer for the Finance Ontology Graph.
- * Faithfully mirrors Finance Ontology Graph.html with:
+ * High-performance HiDPI HTML5 Canvas visualizer for the Finance Ontology Graph.
+ * Renders:
  *  - Central conformed master-data spine ring
  *  - 8 celestial radial sub-domain clusters with colored halos
  *  - Quadratic Bezier curved arrows with typed relationship labels
- *  - Smooth pointer drag-pan, mousewheel zoom-to-cursor, and camera transitions
+ *  - Smooth pointer drag-pan, mousewheel zoom-to-cursor, and camera animations
  *  - Full Screen mode with native Fullscreen API + in-app overlay fallback
  *  - Floating node inspection overlay in full-screen mode
  *  - Native Light & Dark mode support
@@ -45,11 +60,21 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
   const currentFlow = activeFlowIdx >= 0 ? activeFlowIdx : activeFlow
 
   const containerRef = useRef(null)
-  const [transform, setTransform] = useState({ scale: 1, tx: 0, ty: 0 })
-  const [isPanning, setIsPanning] = useState(false)
-  const [isFullscreen, setIsFullscreen] = useState(false)
-  const panStartRef = useRef({ x: 0, y: 0, moved: false, currentTx: 0, currentTy: 0 })
+  const canvasElRef = useRef(null)
+  // Live camera stored purely in a ref; panning/zooming never triggers React re-renders.
+  const viewRef = useRef({ scale: 1, tx: 0, ty: 0 })
+  const canvasSizeRef = useRef({ w: 0, h: 0, dpr: 1 })
+  const drawScheduledRef = useRef(false)
+  const drawRafRef = useRef(null)
+  const isPanningRef = useRef(false)
+  const draggingKeyRef = useRef(null)
+  const hoveredClusterRef = useRef(null)
+  const downTargetRef = useRef(null)
+  const panStartRef = useRef({ x: 0, y: 0, moved: false })
   const animFrameRef = useRef(null)
+  const renderStateRef = useRef(null)
+
+  const [isFullscreen, setIsFullscreen] = useState(false)
 
   // Layout computations (dynamic when propNodes provided, otherwise canonical layout)
   const baseLayout = useMemo(() => {
@@ -83,6 +108,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     }
     return computeLayout()
   }, [propNodes, propEdges, activeDomain, propDomainMeta])
+
   // Clusters can be dragged: offsets are kept per cluster key and laid over the computed layout
   const [offsets, setOffsets] = useState({})
   useEffect(() => { setOffsets((o) => (Object.keys(o).length ? {} : o)) }, [baseLayout])
@@ -124,7 +150,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     // If filter didn't match any node in this graph, don't dim everything — keep all nodes visible!
     if (s.size === 0) return null
     return s
-  }, [activeDomain, activeDomains, baseLayout]) // ids/groups only: dragging a cluster must not recompute visibility
+  }, [activeDomain, activeDomains, baseLayout]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cross-domain neighbours set
   const neighbourSet = useMemo(() => {
@@ -203,16 +229,449 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     return { core, near }
   }, [focusGroup, pickedId, qLow, nodeHits, nodes, byId, adj])
 
+  // Colors tuned to Matte Titanium Grey (Dark) and Crisp Slate Paper (Light)
+  const themeColors = useMemo(() => ({
+    bg: isDark ? '#262C34' : '#EEF2F7',
+    card: isDark ? '#363E4A' : '#FFFFFF',
+    text: isDark ? '#FFFFFF' : '#0F172A',
+    muted: isDark ? '#ADBCC7' : '#475569',
+    border: isDark ? '#556070' : '#CBD5E1',
+    accent: isDark ? '#10B981' : '#059669',
+    edge: isDark ? '#8E9DB0' : '#64748B',
+  }), [isDark])
+
+  // Keep latest render state accessible from the rAF draw loop without recreating callbacks
+  renderStateRef.current = {
+    layout,
+    baseLayout,
+    visibleSet,
+    neighbourSet,
+    flowNodeIds,
+    searchMatches,
+    hl,
+    selId,
+    activeDomain,
+    activeDomains,
+    showNeighbours,
+    hideDomainLabels,
+    domainLabelPosition,
+    isDark,
+    themeColors,
+    propNodes,
+  }
+
+  const drawGraph = useCallback(() => {
+    const canvas = canvasElRef.current
+    const rs = renderStateRef.current
+    if (!canvas || !rs) return
+    const ctx = canvas.getContext?.('2d')
+    if (!ctx) return
+
+    const { w, h, dpr } = canvasSizeRef.current
+    if (w <= 0 || h <= 0) return
+
+    const { scale, tx, ty } = viewRef.current
+    const {
+      layout: curLayout,
+      baseLayout: curBase,
+      visibleSet: curVis,
+      neighbourSet: curNbr,
+      flowNodeIds: curFlowIds,
+      searchMatches: curSearch,
+      hl: curHl,
+      selId: curSelId,
+      activeDomain: curActiveDomain,
+      activeDomains: curActiveDomains,
+      showNeighbours: curShowNbr,
+      hideDomainLabels: curHideLabels,
+      domainLabelPosition: curLabelPos,
+      isDark: curDark,
+      themeColors: tc,
+      propNodes: curPropNodes,
+    } = rs
+
+    const { CX: curCX, CY: curCY, nodes: curNodes, edges: curEdges, domMetas: curDomMetas, spineMeta: curSpineMeta } = curLayout
+    const spineKey = curBase.nodes.find((n) => String(n.d).toLowerCase().includes('spine'))?.d || 'spine'
+    const isDraggable = Boolean(curPropNodes && curPropNodes.length > 0)
+    const hoveredCluster = hoveredClusterRef.current
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+    ctx.save()
+    ctx.translate(tx, ty)
+    ctx.scale(scale, scale)
+
+    // World-space viewport bounds for culling off-screen edges and nodes when zoomed in
+    const margin = 120
+    const viewMinX = -tx / scale - margin
+    const viewMaxX = (w - tx) / scale + margin
+    const viewMinY = -ty / scale - margin
+    const viewMaxY = (h - ty) / scale + margin
+
+    // Layer 1: Central Master-Data Spine Halo & Label
+    if (!curPropNodes || curSpineMeta?.hasNodes) {
+      const scx = curSpineMeta.cx ?? curCX
+      const scy = curSpineMeta.cy ?? curCY
+      const sr = curSpineMeta.r || 255
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(scx, scy, sr, 0, Math.PI * 2)
+      ctx.fillStyle = curSpineMeta.c
+      ctx.globalAlpha = isDraggable && hoveredCluster === spineKey ? 0.25 : curDark ? 0.12 : 0.11
+      ctx.fill()
+      if (!curDark) {
+        ctx.strokeStyle = curSpineMeta.c
+        ctx.globalAlpha = isDraggable && hoveredCluster === spineKey ? 0.5 : 0.3
+        ctx.lineWidth = Math.max(2, Math.min(8, 1.2 / scale))
+        ctx.stroke()
+      }
+      if (!curHideLabels) {
+        ctx.globalAlpha = curDark ? 0.85 : 0.92
+        ctx.font = "700 15px 'Barlow', 'Inter', sans-serif"
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'alphabetic'
+        if (!curDark) {
+          ctx.lineJoin = 'round'
+          ctx.lineWidth = 4
+          ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+          ctx.strokeText('Finance master-data spine', scx, scy + 8)
+        }
+        ctx.fillStyle = curSpineMeta.c
+        ctx.fillText('Finance master-data spine', scx, scy + 8)
+      }
+      ctx.restore()
+    }
+
+    // Layer 2: Satellite Sub-Domain Halos & Labels
+    const hasActiveDomainsArr = Array.isArray(curActiveDomains) && curActiveDomains.length > 0
+    const activeDomainsLower = hasActiveDomainsArr ? curActiveDomains.map((k) => String(k).toLowerCase()) : null
+    const isOutside = curLabelPos === 'outside'
+
+    for (const [d, m] of Object.entries(curDomMetas)) {
+      if (!m) continue
+      const isTargetDomain = hasActiveDomainsArr ? activeDomainsLower.includes(d.toLowerCase()) : curActiveDomain === d
+      if (!curShowNbr && !isTargetDomain && curActiveDomain !== 'all' && !hasActiveDomainsArr) continue
+
+      const haloR = m.r + 72
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(m.cx, m.cy, haloR, 0, Math.PI * 2)
+      ctx.fillStyle = m.c
+      ctx.globalAlpha = hoveredCluster === d ? 0.25 : isTargetDomain ? (curDark ? 0.18 : 0.2) : curDark ? 0.08 : 0.12
+      ctx.fill()
+      if (!curDark) {
+        ctx.strokeStyle = m.c
+        ctx.globalAlpha = hoveredCluster === d ? 0.55 : isTargetDomain ? 0.48 : 0.32
+        ctx.lineWidth = Math.max(2, Math.min(8, 1.2 / scale))
+        ctx.stroke()
+      }
+
+      if (!curHideLabels) {
+        let labelX = m.cx
+        let labelY = m.cy + m.r + 100
+        let textAlign = 'center'
+        let textBaseline = 'alphabetic'
+
+        if (isOutside) {
+          const angle = Math.atan2(m.cy - curCY, m.cx - curCX)
+          const labelDist = haloR + 24
+          labelX = m.cx + Math.cos(angle) * labelDist
+          labelY = m.cy + Math.sin(angle) * labelDist
+          const cosA = Math.cos(angle)
+          const sinA = Math.sin(angle)
+          textAlign = cosA > 0.3 ? 'left' : cosA < -0.3 ? 'right' : 'center'
+          textBaseline = sinA < -0.55 ? 'alphabetic' : sinA > 0.55 ? 'hanging' : 'middle'
+        }
+
+        ctx.globalAlpha = hoveredCluster === d || isTargetDomain || !curDark ? 1 : 0.85
+        ctx.font = `${isTargetDomain || !curDark ? 700 : 600} ${isOutside ? 14 : 15}px 'Barlow', 'Inter', sans-serif`
+        ctx.textAlign = textAlign
+        ctx.textBaseline = textBaseline
+        ctx.lineJoin = 'round'
+        ctx.lineWidth = curDark ? 3 : 4
+        ctx.strokeStyle = curDark ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.96)'
+        ctx.strokeText(m.n, labelX, labelY)
+        ctx.fillStyle = m.c
+        ctx.fillText(m.n, labelX, labelY)
+      }
+      ctx.restore()
+    }
+
+    // Layer 3: Curved Quadratic Bezier Edges & Arrowheads
+    const edgeLabels = []
+    ctx.lineCap = 'butt'
+    ctx.lineJoin = 'miter'
+
+    for (let i = 0; i < curEdges.length; i++) {
+      const e = curEdges[i]
+      if (!curShowNbr && curVis && (!curVis.has(e.srcId) || !curVis.has(e.tgtId))) continue
+
+      // Viewport culling using control-point bounding box
+      const exMin = Math.min(e.sx, e.mx, e.tx)
+      const exMax = Math.max(e.sx, e.mx, e.tx)
+      const eyMin = Math.min(e.sy, e.my, e.ty)
+      const eyMax = Math.max(e.sy, e.my, e.ty)
+      if (exMax < viewMinX || exMin > viewMaxX || eyMax < viewMinY || eyMin > viewMaxY) continue
+
+      const aOk = !curVis || curVis.has(e.srcId) || curNbr.has(e.srcId)
+      const bOk = !curVis || curVis.has(e.tgtId) || curNbr.has(e.tgtId)
+      const isShown = aOk && bOk
+
+      let isDim = false
+      if (curVis) {
+        const strong = curVis.has(e.srcId) || curVis.has(e.tgtId)
+        if (!isShown || !strong) isDim = true
+      }
+
+      let isFlowHighlighted = false
+      if (curFlowIds) {
+        if (curFlowIds.has(e.srcId) && curFlowIds.has(e.tgtId)) isFlowHighlighted = true
+        else isDim = true
+      }
+
+      let isSearchHit = false
+      if (curHl) {
+        isSearchHit = curHl.core.has(e.srcId) || curHl.core.has(e.tgtId)
+        isDim = !isSearchHit
+      }
+
+      const isTouchesSelected = Boolean(curSelId && (e.srcId === curSelId || e.tgtId === curSelId))
+      const isHighlighted = isFlowHighlighted || isSearchHit || (isTouchesSelected && !isDim)
+      const edgeColor = isHighlighted ? tc.accent : tc.edge
+
+      ctx.globalAlpha = isDim ? (curDark ? 0.05 : 0.08) : isHighlighted ? 1 : curDark ? 0.5 : 0.62
+      ctx.strokeStyle = edgeColor
+      ctx.lineWidth = isHighlighted
+        ? (curDark ? 2.4 : 2.6)
+        : curDark
+          ? 1.15
+          : Math.max(1.3, Math.min(2.4, 0.35 / scale))
+      ctx.setLineDash(isFlowHighlighted ? [6, 4] : [])
+
+      ctx.beginPath()
+      ctx.moveTo(e.sx, e.sy)
+      ctx.quadraticCurveTo(e.mx, e.my, e.tx, e.ty)
+      ctx.stroke()
+
+      // Filled arrowhead triangle at target end oriented along curve tangent
+      if (!isDim || scale >= 0.22) {
+        const ang = Math.atan2(e.ty - e.my, e.tx - e.mx)
+        const arrowLen = isHighlighted ? 9 : 7.5
+        const arrowHalfW = isHighlighted ? 4.2 : 3.5
+        ctx.setLineDash([])
+        ctx.fillStyle = edgeColor
+        ctx.beginPath()
+        ctx.moveTo(e.tx, e.ty)
+        ctx.lineTo(
+          e.tx - arrowLen * Math.cos(ang) + arrowHalfW * Math.sin(ang),
+          e.ty - arrowLen * Math.sin(ang) - arrowHalfW * Math.cos(ang)
+        )
+        ctx.lineTo(
+          e.tx - arrowLen * Math.cos(ang) - arrowHalfW * Math.sin(ang),
+          e.ty - arrowLen * Math.sin(ang) + arrowHalfW * Math.cos(ang)
+        )
+        ctx.closePath()
+        ctx.fill()
+      }
+
+      if ((isTouchesSelected || isFlowHighlighted || (isSearchHit && curHl.core.size <= 3)) && !isDim && e.label) {
+        edgeLabels.push(e)
+      }
+    }
+    ctx.setLineDash([])
+
+    // Draw highlighted edge labels above lines
+    if (edgeLabels.length > 0) {
+      ctx.globalAlpha = 1
+      ctx.font = "500 10px 'Inter', sans-serif"
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'alphabetic'
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 3.5
+      ctx.strokeStyle = tc.card
+      ctx.fillStyle = tc.accent
+      for (let i = 0; i < edgeLabels.length; i++) {
+        const e = edgeLabels[i]
+        ctx.strokeText(e.label, e.mx, e.my - 4)
+        ctx.fillText(e.label, e.mx, e.my - 4)
+      }
+    }
+
+    // Layer 4: Node Cards
+    ctx.shadowBlur = 0
+    ctx.shadowColor = 'transparent'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'alphabetic'
+
+    for (let i = 0; i < curNodes.length; i++) {
+      const n = curNodes[i]
+      if (!curShowNbr && curVis && !curVis.has(n.id)) continue
+
+      const x0 = n.x - n.w / 2
+      const y0 = n.y - n.h / 2
+      if (x0 + n.w < viewMinX || x0 > viewMaxX || y0 + n.h < viewMinY || y0 > viewMaxY) continue
+
+      const meta = curDomMetas[n.d] || DOMMETA[n.d] || DOMMETA.spine
+      const isDiscrepancy =
+        n.gap_status === 'missing' ||
+        n.gap_status === 'new' ||
+        n.is_discrepancy ||
+        n.gap_color === '#ef4444' ||
+        n.color === '#ef4444'
+      const nodeColor = isDiscrepancy ? '#ef4444' : (n.color || meta?.c || '#3B82F6')
+      const isSelected = curSelId === n.id
+      const isFound = Boolean(curSearch?.has(n.id))
+
+      let isDim = false
+      let isNeighbour = false
+
+      if (curVis) {
+        if (curVis.has(n.id)) {
+          // regular visible
+        } else if (curNbr.has(n.id)) {
+          isNeighbour = true
+        } else {
+          isDim = true
+        }
+      }
+
+      if (curFlowIds && !curFlowIds.has(n.id)) {
+        if (curVis && !curVis.has(n.id) && !curNbr.has(n.id)) isDim = true
+        else isNeighbour = true
+      }
+
+      let opacity = isDim ? 0.1 : isNeighbour ? 0.38 : 1
+      const isHit = Boolean(curHl?.core.has(n.id))
+      if (curHl) opacity = isHit ? 1 : curHl.near.has(n.id) ? 0.5 : 0.1
+      const strokeWidth = isDiscrepancy ? 2.8 : isSelected ? 3.2 : isHit ? 3 : isFound ? 2.6 : 1.6
+
+      ctx.globalAlpha = opacity
+
+      // Card rect with shadow ONLY on selected / discrepancy nodes
+      roundedRectPath(ctx, x0, y0, n.w, n.h, 9)
+      if (isDiscrepancy) {
+        ctx.shadowColor = 'rgba(239, 68, 68, 0.55)'
+        ctx.shadowBlur = 10
+      } else if (isSelected) {
+        ctx.shadowColor = `${nodeColor}88`
+        ctx.shadowBlur = 10
+      }
+      ctx.fillStyle = isDiscrepancy ? (curDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2') : tc.card
+      ctx.fill()
+      if (isDiscrepancy || isSelected) {
+        ctx.shadowBlur = 0
+        ctx.shadowColor = 'transparent'
+      }
+
+      ctx.strokeStyle = isSelected ? tc.accent : nodeColor
+      ctx.lineWidth = curDark
+        ? strokeWidth
+        : Math.max(strokeWidth + 0.4, Math.min(4.2, 0.55 / scale))
+      ctx.setLineDash(isFound && !isHit ? [5, 3] : n.gap_status === 'missing' ? [6, 3] : [])
+      ctx.stroke()
+      ctx.setLineDash([])
+
+      // Colored indicator dot
+      ctx.beginPath()
+      ctx.arc(x0 + 11, y0 + 10, isDiscrepancy ? 4.4 : curDark ? 3.4 : 4, 0, Math.PI * 2)
+      ctx.fillStyle = nodeColor
+      ctx.fill()
+
+      // Discrepancy badge
+      if (isDiscrepancy) {
+        const bx = n.x + n.w / 2 - 42
+        const by = y0 - 8
+        roundedRectPath(ctx, bx, by, 42, 14, 3)
+        ctx.fillStyle = '#ef4444'
+        ctx.fill()
+        ctx.fillStyle = '#ffffff'
+        ctx.font = "700 8px 'Inter', system-ui, sans-serif"
+        ctx.fillText(n.gap_status === 'missing' ? 'MISSING' : 'NEW', bx + 21, by + 10)
+      }
+
+      // Label (1 or 2 lines)
+      ctx.fillStyle = tc.text
+      ctx.font = "600 12px 'Inter', system-ui, sans-serif"
+      if (n.l2) {
+        ctx.fillText(n.l1, n.x, n.y - 3)
+        ctx.fillText(n.l2, n.x, n.y + 11)
+      } else {
+        ctx.fillText(n.l1, n.x, n.y + 4)
+      }
+    }
+
+    ctx.globalAlpha = 1
+    ctx.setLineDash([])
+    ctx.shadowBlur = 0
+    ctx.restore()
+  }, [])
+
+  const scheduleDraw = useCallback(() => {
+    if (drawScheduledRef.current) return
+    drawScheduledRef.current = true
+    drawRafRef.current = requestAnimationFrame(() => {
+      drawScheduledRef.current = false
+      drawGraph()
+    })
+  }, [drawGraph])
+
+  const syncCanvasSize = useCallback(() => {
+    const el = containerRef.current
+    const canvas = canvasElRef.current
+    if (!el || !canvas) return
+    const w = el.clientWidth || 0
+    const h = el.clientHeight || 0
+    if (w <= 0 || h <= 0) return
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const targetW = Math.round(w * dpr)
+    const targetH = Math.round(h * dpr)
+    if (canvas.width !== targetW || canvas.height !== targetH || canvasSizeRef.current.dpr !== dpr) {
+      canvas.width = targetW
+      canvas.height = targetH
+      canvasSizeRef.current = { w, h, dpr }
+    }
+    scheduleDraw()
+  }, [scheduleDraw])
+
+  const setLive = useCallback((v) => {
+    viewRef.current = typeof v === 'function' ? v(viewRef.current) : v
+    scheduleDraw()
+  }, [scheduleDraw])
+
+  const setTransform = setLive
+
+  // Redraw whenever visual state/data changes
+  useEffect(() => {
+    scheduleDraw()
+  }, [
+    layout,
+    visibleSet,
+    neighbourSet,
+    flowNodeIds,
+    searchMatches,
+    hl,
+    selId,
+    activeDomain,
+    activeDomains,
+    showNeighbours,
+    hideDomainLabels,
+    domainLabelPosition,
+    isDark,
+    themeColors,
+    propNodes,
+    scheduleDraw,
+  ])
+
   // Center & Fit graph to container (auto-frames visible elements perfectly)
   const fit = useCallback(() => {
     const el = containerRef.current
     if (!el) return
-    const { W, H, nodes, domMetas, spineMeta } = layoutRef.current // latest positions, without re-fitting on every drag step
+    syncCanvasSize()
+    const { W: curW, H: curH, nodes: curNodes, domMetas: curDomMetas, spineMeta: curSpineMeta } = layoutRef.current
     const w = el.clientWidth || window.innerWidth || 950
     const h = el.clientHeight || window.innerHeight || 650
 
-    // Collect all visible nodes
-    const visNodes = nodes.filter((n) => (!visibleSet ? true : visibleSet.has(n.id)))
+    const visNodes = curNodes.filter((n) => (!visibleSet ? true : visibleSet.has(n.id)))
 
     let minX = Infinity
     let maxX = -Infinity
@@ -230,8 +689,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       })
     }
 
-    // Include active domain cluster halo in bounding box
-    const targetMeta = domMetas[activeDomain] || (activeDomain === 'spine' ? spineMeta : null)
+    const targetMeta = curDomMetas[activeDomain] || (activeDomain === 'spine' ? curSpineMeta : null)
     if (activeDomain && activeDomain !== 'all') {
       if (targetMeta) {
         const tr = (targetMeta.r || 185) + 72
@@ -240,41 +698,37 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
         minY = Math.min(minY, targetMeta.cy - tr)
         maxY = Math.max(maxY, targetMeta.cy + tr)
       }
-      // If spine nodes exist or are visible, include spine cluster halo too
-      if (spineMeta && (visibleSet?.has('spine') || visNodes.some((n) => n.d === 'spine' || n.group_key === 'spine'))) {
-        const sr = spineMeta.r || 255
-        minX = Math.min(minX, spineMeta.cx - sr)
-        maxX = Math.max(maxX, spineMeta.cx + sr)
-        minY = Math.min(minY, spineMeta.cy - sr)
-        maxY = Math.max(maxY, spineMeta.cy + sr)
+      if (curSpineMeta && (visibleSet?.has('spine') || visNodes.some((n) => n.d === 'spine' || n.group_key === 'spine'))) {
+        const sr = curSpineMeta.r || 255
+        minX = Math.min(minX, curSpineMeta.cx - sr)
+        maxX = Math.max(maxX, curSpineMeta.cx + sr)
+        minY = Math.min(minY, curSpineMeta.cy - sr)
+        maxY = Math.max(maxY, curSpineMeta.cy + sr)
       }
     } else {
-      // All domains view: use canvas layout bounds
       const isOutside = domainLabelPosition === 'outside'
       minX = Math.min(minX, isOutside ? -30 : 80)
-      maxX = Math.max(maxX, isOutside ? W + 30 : W - 80)
+      maxX = Math.max(maxX, isOutside ? curW + 30 : curW - 80)
       minY = Math.min(minY, isOutside ? -45 : 80)
-      maxY = Math.max(maxY, isOutside ? H + 45 : H - 80)
-      // every cluster halo, whatever the number of clusters, so none is clipped at the edge
-      Object.values(domMetas || {}).forEach((m) => {
+      maxY = Math.max(maxY, isOutside ? curH + 45 : curH - 80)
+      Object.values(curDomMetas || {}).forEach((m) => {
         if (!m || m.cx == null) return
         const hr = (m.r || 185) + 72
         minX = Math.min(minX, m.cx - hr); maxX = Math.max(maxX, m.cx + hr)
         minY = Math.min(minY, m.cy - hr); maxY = Math.max(maxY, m.cy + hr)
       })
-      if (spineMeta?.hasNodes) {
-        const sr = spineMeta.r || 255
-        minX = Math.min(minX, spineMeta.cx - sr); maxX = Math.max(maxX, spineMeta.cx + sr)
-        minY = Math.min(minY, spineMeta.cy - sr); maxY = Math.max(maxY, spineMeta.cy + sr)
+      if (curSpineMeta?.hasNodes) {
+        const sr = curSpineMeta.r || 255
+        minX = Math.min(minX, curSpineMeta.cx - sr); maxX = Math.max(maxX, curSpineMeta.cx + sr)
+        minY = Math.min(minY, curSpineMeta.cy - sr); maxY = Math.max(maxY, curSpineMeta.cy + sr)
       }
     }
 
-    // Safety fallback if bounds are invalid
     if (!isFinite(minX) || !isFinite(maxX) || !isFinite(minY) || !isFinite(maxY)) {
       minX = 0
-      maxX = W
+      maxX = curW
       minY = 0
-      maxY = H
+      maxY = curH
     }
 
     const contentW = Math.max(100, maxX - minX)
@@ -282,31 +736,34 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     const midX = (minX + maxX) / 2
     const midY = (minY + maxY) / 2
 
-    // Target padding: 40px for clean framing without wasting space
     const padding = 40
     const availW = Math.max(200, w - padding * 2)
     const availH = Math.max(200, h - padding * 2)
 
-    const scale = Math.max(0.08, Math.min(1.05, Math.min(availW / contentW, availH / contentH))) // a large graph (many clusters) is shrunk to fit, never clipped
+    const scale = Math.max(0.08, Math.min(1.05, Math.min(availW / contentW, availH / contentH)))
     const tx = w / 2 - midX * scale
     const ty = h / 2 - midY * scale
 
     setTransform({ scale, tx, ty })
-  }, [baseLayout, visibleSet, activeDomain, domainLabelPosition]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [baseLayout, visibleSet, activeDomain, domainLabelPosition, syncCanvasSize, setTransform]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Smoothly animate the camera to a target transform
   const animateTo = useCallback((target) => {
-    const start = { ...transform }
+    const start = { ...viewRef.current }
     const t0 = performance.now()
     if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current)
     const step = (now) => {
       const k = Math.min(1, (now - t0) / 450)
       const e = 1 - Math.pow(1 - k, 3)
-      setTransform({ scale: start.scale + (target.scale - start.scale) * e, tx: start.tx + (target.tx - start.tx) * e, ty: start.ty + (target.ty - start.ty) * e })
+      setLive({
+        scale: start.scale + (target.scale - start.scale) * e,
+        tx: start.tx + (target.tx - start.tx) * e,
+        ty: start.ty + (target.ty - start.ty) * e,
+      })
       if (k < 1) animFrameRef.current = requestAnimationFrame(step)
     }
     animFrameRef.current = requestAnimationFrame(step)
-  }, [transform])
+  }, [setLive])
 
   // Zoom so that a set of nodes fills the viewport
   const fitNodes = useCallback((list) => {
@@ -348,7 +805,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     if (e.key === 'Escape') { clearSearch(); e.currentTarget.blur() }
     else if (e.key === 'Enter') {
       if (nodeHits.length === 1) pickNode(nodeHits[0])
-      else if (nodeHits.length > 1) { setSearchOpen(false); fitNodes(nodeHits) } // several matches: frame them all
+      else if (nodeHits.length > 1) { setSearchOpen(false); fitNodes(nodeHits) }
     }
   }
 
@@ -367,13 +824,13 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     const px = cx !== undefined ? cx : rect.width / 2
     const py = cy !== undefined ? cy : rect.height / 2
 
-    setTransform((prev) => {
-      const newScale = Math.max(0.2, Math.min(3.8, prev.scale * factor))
+    setLive((prev) => {
+      const newScale = Math.max(0.08, Math.min(3.8, prev.scale * factor))
       const newTx = px - (px - prev.tx) * (newScale / prev.scale)
       const newTy = py - (py - prev.ty) * (newScale / prev.scale)
       return { scale: newScale, tx: newTx, ty: newTy }
     })
-  }, [])
+  }, [setLive])
 
   // Smooth focus on a specific node
   const focusNode = useCallback((nodeId) => {
@@ -386,9 +843,9 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     const targetTx = rect.width / 2 - n.x * targetScale
     const targetTy = rect.height / 2 - n.y * targetScale
 
-    const startTx = transform.tx
-    const startTy = transform.ty
-    const startScale = transform.scale
+    const startTx = viewRef.current.tx
+    const startTy = viewRef.current.ty
+    const startScale = viewRef.current.scale
     const startTime = performance.now()
     const duration = 400
 
@@ -397,10 +854,9 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     const step = (now) => {
       const elapsed = now - startTime
       const progress = Math.min(1, elapsed / duration)
-      // Ease out cubic
       const ease = 1 - Math.pow(1 - progress, 3)
 
-      setTransform({
+      setLive({
         scale: startScale + (targetScale - startScale) * ease,
         tx: startTx + (targetTx - startTx) * ease,
         ty: startTy + (targetTy - startTy) * ease,
@@ -412,7 +868,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     }
 
     animFrameRef.current = requestAnimationFrame(step)
-  }, [byId, transform])
+  }, [byId, setLive])
 
   // Full Screen toggle handler (Native API with In-App Fallback)
   const toggleFullscreen = useCallback(() => {
@@ -440,17 +896,17 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     const handleFsChange = () => {
       const active = !!document.fullscreenElement
       setIsFullscreen(active)
-      setTimeout(fit, 80)
+      setTimeout(() => { syncCanvasSize(); fit() }, 80)
     }
     document.addEventListener('fullscreenchange', handleFsChange)
     return () => document.removeEventListener('fullscreenchange', handleFsChange)
-  }, [fit])
+  }, [fit, syncCanvasSize])
 
   // Re-fit graph whenever fullscreen state changes
   useEffect(() => {
-    const t = setTimeout(fit, 90)
+    const t = setTimeout(() => { syncCanvasSize(); fit() }, 90)
     return () => clearTimeout(t)
-  }, [isFullscreen, fit])
+  }, [isFullscreen, fit, syncCanvasSize])
 
   // ESC key handler for in-app fullscreen mode
   useEffect(() => {
@@ -477,14 +933,18 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     isFullscreen: () => isFullscreen,
   }), [zoomAt, fit, resetView, focusNode, toggleFullscreen, isFullscreen])
 
-  // Initial fit, then again once the container has its real size, and on every resize
+  // Initial sync + fit, then again once the container has its real size, and on every resize
   useEffect(() => {
+    syncCanvasSize()
     fit()
-    const settle = setTimeout(fit, 150)
+    const settle = setTimeout(() => { syncCanvasSize(); fit() }, 150)
     window.addEventListener('resize', fit)
     let ro
     if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
-      ro = new ResizeObserver(() => fit())
+      ro = new ResizeObserver(() => {
+        syncCanvasSize()
+        fit()
+      })
       ro.observe(containerRef.current)
     }
     return () => {
@@ -492,40 +952,223 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       ro?.disconnect()
       window.removeEventListener('resize', fit)
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current)
+      if (drawRafRef.current) cancelAnimationFrame(drawRafRef.current)
+      drawScheduledRef.current = false
     }
-  }, [fit])
+  }, [fit, syncCanvasSize])
 
-  // Pan handlers with mouse / pointer
-  const onPointerDown = (e) => {
-    if (e.button !== 0) return // Left click only
-    setIsPanning(true)
-    panStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      moved: false,
-      currentTx: transform.tx,
-      currentTy: transform.ty,
+  // Coordinate conversion & hit-testing helpers
+  const screenToWorld = (clientX, clientY) => {
+    const canvas = canvasElRef.current
+    if (!canvas) return { x: 0, y: 0 }
+    const rect = canvas.getBoundingClientRect()
+    const { scale, tx, ty } = viewRef.current
+    return {
+      x: (clientX - rect.left - tx) / scale,
+      y: (clientY - rect.top - ty) / scale,
     }
+  }
+
+  const hitTestNode = (wx, wy) => {
+    const rs = renderStateRef.current
+    if (!rs) return null
+    const { layout: curLayout, visibleSet: curVis, neighbourSet: curNbr, flowNodeIds: curFlowIds, hl: curHl, showNeighbours: curShowNbr } = rs
+    const curNodes = curLayout.nodes
+    for (let i = curNodes.length - 1; i >= 0; i--) {
+      const n = curNodes[i]
+      if (!curShowNbr && curVis && !curVis.has(n.id)) continue
+      let isDim = false
+      if (curVis && !curVis.has(n.id) && !curNbr.has(n.id)) isDim = true
+      if (curFlowIds && !curFlowIds.has(n.id) && curVis && !curVis.has(n.id) && !curNbr.has(n.id)) isDim = true
+      if (isDim && !curHl) continue
+      if (Math.abs(wx - n.x) <= n.w / 2 && Math.abs(wy - n.y) <= n.h / 2) return n
+    }
+    return null
+  }
+
+  const hitTestCluster = (wx, wy) => {
+    const rs = renderStateRef.current
+    if (!rs) return null
+    const isDraggable = Boolean(rs.propNodes && rs.propNodes.length > 0)
+    if (!isDraggable && !onDomainClick) return null
+
+    const { domMetas: curDomMetas, spineMeta: curSpineMeta, CX: curCX, CY: curCY } = rs.layout
+    const hasActiveDomainsArr = Array.isArray(rs.activeDomains) && rs.activeDomains.length > 0
+    const activeDomainsLower = hasActiveDomainsArr ? rs.activeDomains.map((k) => String(k).toLowerCase()) : null
+
+    const entries = Object.entries(curDomMetas)
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const [d, m] = entries[i]
+      if (!m) continue
+      const isTargetDomain = hasActiveDomainsArr ? activeDomainsLower.includes(d.toLowerCase()) : rs.activeDomain === d
+      if (!rs.showNeighbours && !isTargetDomain && rs.activeDomain !== 'all' && !hasActiveDomainsArr) continue
+      if (Math.hypot(wx - m.cx, wy - m.cy) <= m.r + 72) return { key: d, meta: m }
+    }
+
+    if (isDraggable && (!rs.propNodes || curSpineMeta?.hasNodes)) {
+      const scx = curSpineMeta.cx ?? curCX
+      const scy = curSpineMeta.cy ?? curCY
+      const sr = curSpineMeta.r || 255
+      if (Math.hypot(wx - scx, wy - scy) <= sr) {
+        const sKey = rs.baseLayout.nodes.find((n) => String(n.d).toLowerCase().includes('spine'))?.d || 'spine'
+        return { key: sKey, meta: curSpineMeta }
+      }
+    }
+    return null
+  }
+
+  const handleDomainClick = (dKey, dMeta, e) => {
+    const container = containerRef.current
+    const rect = container?.getBoundingClientRect() || { left: 0, top: 0 }
+    onDomainClick?.(dKey, dMeta, {
+      clientX: e.clientX,
+      clientY: e.clientY,
+      containerX: e.clientX - rect.left,
+      containerY: e.clientY - rect.top,
+    })
+  }
+
+  const setCursor = (cursor) => {
+    if (canvasElRef.current && canvasElRef.current.style.cursor !== cursor) {
+      canvasElRef.current.style.cursor = cursor
+    }
+  }
+
+  // Drag a whole cluster (halo or title): every card inside moves with it and its edges follow
+  const offsetsRef = useRef(offsets)
+  offsetsRef.current = offsets
+
+  const startClusterDrag = (key, meta, e) => {
+    if (!propNodes || propNodes.length === 0) return
+    draggingKeyRef.current = key
+    setCursor('grabbing')
+    const start = { x: e.clientX, y: e.clientY, base: offsetsRef.current[key] || { x: 0, y: 0 }, moved: false }
+    const move = (ev) => {
+      if (!start.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return
+      start.moved = true
+      const k = viewRef.current.scale || 1
+      setOffsets((o) => ({ ...o, [key]: { x: start.base.x + (ev.clientX - start.x) / k, y: start.base.y + (ev.clientY - start.y) / k } }))
+    }
+    const up = (ev) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      draggingKeyRef.current = null
+      setCursor('grab')
+      if (!start.moved && onDomainClick) {
+        handleDomainClick(key, meta, ev)
+      }
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+
+  // Canvas pointer handlers (no React state updates during pan/hover)
+  const onPointerDown = (e) => {
+    if (e.button !== 0) return
+    const { x: wx, y: wy } = screenToWorld(e.clientX, e.clientY)
+    const hitNode = hitTestNode(wx, wy)
+    if (hitNode) {
+      downTargetRef.current = { type: 'node', id: hitNode.id }
+      isPanningRef.current = true
+      panStartRef.current = { x: e.clientX, y: e.clientY, moved: false }
+      setCursor('grabbing')
+      return
+    }
+
+    const hitCluster = hitTestCluster(wx, wy)
+    if (hitCluster) {
+      if (propNodes && propNodes.length > 0) {
+        downTargetRef.current = null
+        startClusterDrag(hitCluster.key, hitCluster.meta, e)
+        return
+      }
+      downTargetRef.current = { type: 'cluster', key: hitCluster.key, meta: hitCluster.meta }
+      isPanningRef.current = true
+      panStartRef.current = { x: e.clientX, y: e.clientY, moved: false }
+      setCursor('grabbing')
+      return
+    }
+
+    downTargetRef.current = { type: 'bg' }
+    isPanningRef.current = true
+    panStartRef.current = { x: e.clientX, y: e.clientY, moved: false }
+    setCursor('grabbing')
   }
 
   const onPointerMove = (e) => {
-    if (!isPanning) return
-    const dx = e.clientX - panStartRef.current.x
-    const dy = e.clientY - panStartRef.current.y
-    if (Math.abs(dx) + Math.abs(dy) > 3) {
-      panStartRef.current.moved = true
+    if (draggingKeyRef.current) return
+    if (isPanningRef.current) {
+      const dx = e.clientX - panStartRef.current.x
+      const dy = e.clientY - panStartRef.current.y
+      if (Math.abs(dx) + Math.abs(dy) > 3) {
+        panStartRef.current.moved = true
+      }
+      panStartRef.current.x = e.clientX
+      panStartRef.current.y = e.clientY
+      setLive((prev) => ({
+        ...prev,
+        tx: prev.tx + dx,
+        ty: prev.ty + dy,
+      }))
+      setCursor('grabbing')
+      return
     }
-    setTransform((prev) => ({
-      ...prev,
-      tx: prev.tx + dx,
-      ty: prev.ty + dy,
-    }))
-    panStartRef.current.x = e.clientX
-    panStartRef.current.y = e.clientY
+
+    // Hover feedback
+    const { x: wx, y: wy } = screenToWorld(e.clientX, e.clientY)
+    const hitNode = hitTestNode(wx, wy)
+    if (hitNode) {
+      if (hoveredClusterRef.current !== null) {
+        hoveredClusterRef.current = null
+        scheduleDraw()
+      }
+      setCursor('pointer')
+      return
+    }
+    const hitCluster = hitTestCluster(wx, wy)
+    const nextHover = hitCluster ? hitCluster.key : null
+    if (nextHover !== hoveredClusterRef.current) {
+      hoveredClusterRef.current = nextHover
+      scheduleDraw()
+    }
+    if (hitCluster) {
+      setCursor(propNodes?.length ? 'grab' : onDomainClick ? 'pointer' : 'grab')
+    } else {
+      setCursor('grab')
+    }
   }
 
-  const onPointerUp = () => {
-    setIsPanning(false)
+  const onPointerUp = (e) => {
+    const wasPanning = isPanningRef.current
+    const moved = panStartRef.current.moved
+    const target = downTargetRef.current
+    isPanningRef.current = false
+    downTargetRef.current = null
+    panStartRef.current.moved = false
+    setCursor('grab')
+
+    if (!wasPanning || moved || !target) return
+    if (target.type === 'node') {
+      onSelectNode?.(selId === target.id ? null : target.id)
+    } else if (target.type === 'cluster') {
+      handleDomainClick(target.key, target.meta, e)
+    } else if (target.type === 'bg') {
+      if (selId) onSelectNode?.(null)
+      onBackgroundClick?.()
+    }
+  }
+
+  const onPointerLeave = () => {
+    isPanningRef.current = false
+    downTargetRef.current = null
+    panStartRef.current.moved = false
+    if (hoveredClusterRef.current !== null) {
+      hoveredClusterRef.current = null
+      scheduleDraw()
+    }
+    setCursor('grab')
   }
 
   // Wheel zoom with native non-passive listener to reliably prevent window/page scrolling
@@ -534,7 +1177,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     if (!el) return
 
     const handleWheel = (e) => {
-      if (e.target?.closest?.('[data-no-zoom]')) return // scroll the search list, don't zoom the graph
+      if (e.target?.closest?.('[data-no-zoom]')) return
       e.preventDefault()
       e.stopPropagation()
       const rect = el.getBoundingClientRect()
@@ -548,81 +1191,6 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       el.removeEventListener('wheel', handleWheel)
     }
   }, [zoomAt])
-
-  // Node click handler
-  const handleNodeClick = (e, nodeId) => {
-    e.stopPropagation()
-    if (panStartRef.current.moved) {
-      panStartRef.current.moved = false
-      return
-    }
-    onSelectNode?.(selId === nodeId ? null : nodeId)
-  }
-
-  // Canvas background click (deselect)
-  const handleCanvasClick = () => {
-    if (panStartRef.current.moved) {
-      panStartRef.current.moved = false
-      return
-    }
-    if (selId) onSelectNode?.(null)
-    onBackgroundClick?.()
-  }
-
-  const handleDomainClick = (dKey, dMeta, e) => {
-    e.stopPropagation()
-    if (panStartRef.current.moved) {
-      panStartRef.current.moved = false
-      return
-    }
-    const container = containerRef.current
-    const rect = container?.getBoundingClientRect() || { left: 0, top: 0 }
-    onDomainClick?.(dKey, dMeta, {
-      clientX: e.clientX,
-      clientY: e.clientY,
-      containerX: e.clientX - rect.left,
-      containerY: e.clientY - rect.top,
-    })
-  }
-
-  // Drag a whole cluster (halo or title): every card inside moves with it and its edges follow
-  const scaleRef = useRef(1)
-  scaleRef.current = transform.scale
-  const [draggingKey, setDraggingKey] = useState(null)
-  const startClusterDrag = (key, e) => {
-    if (!propNodes || propNodes.length === 0) return // canonical template layout stays fixed
-    if (e.button !== undefined && e.button !== 0) return
-    e.stopPropagation()
-    const start = { x: e.clientX, y: e.clientY, base: offsets[key] || { x: 0, y: 0 }, moved: false }
-    const move = (ev) => {
-      if (!start.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return // a plain click is not a drag
-      start.moved = true
-      const k = scaleRef.current || 1
-      setOffsets((o) => ({ ...o, [key]: { x: start.base.x + (ev.clientX - start.x) / k, y: start.base.y + (ev.clientY - start.y) / k } }))
-    }
-    const up = () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
-      setDraggingKey(null)
-      if (start.moved) panStartRef.current.moved = true // swallow the click that follows a drag
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
-    setDraggingKey(key)
-  }
-
-  // Colors tuned to Matte Titanium Grey (Dark) and Clean Paper (Light)
-  const themeColors = {
-    bg: isDark ? '#262C34' : '#F4F7FC',
-    card: isDark ? '#363E4A' : '#FFFFFF',
-    text: isDark ? '#FFFFFF' : '#122991',
-    muted: isDark ? '#ADBCC7' : '#4A5878',
-    border: isDark ? '#556070' : '#D8DFEA',
-    accent: isDark ? '#10B981' : '#5A8AC3',
-    edge: isDark ? '#8E9DB0' : '#8CA0C0',
-  }
 
   // Selected node details for full-screen inspection overlay
   const selectedNodeData = selId ? byId[selId] : null
@@ -652,19 +1220,15 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
   return (
     <div
       ref={containerRef}
-      className={`select-none transition-all duration-200 overscroll-contain touch-none ${isFullscreen
+      className={`select-none overscroll-contain touch-none ${isFullscreen
         ? 'fixed inset-0 z-[9999] h-screen w-screen overflow-hidden rounded-none border-0 shadow-none'
         : 'relative h-[74vh] min-h-[500px] w-full overflow-hidden rounded-2xl border border-line shadow-card'
-        } ${isPanning ? 'cursor-grabbing' : 'cursor-grab'} ${className}`}
+        } ${className}`}
       style={{
         backgroundColor: themeColors.bg,
         overscrollBehavior: 'contain',
+        contain: 'layout style paint',
       }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerLeave={onPointerUp}
-      onClick={handleCanvasClick}
     >
       {/* Search + group-by-cluster (top-left, aligned with the zoom controls on the right) */}
       <div
@@ -674,7 +1238,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 rounded-xl border border-line bg-surface/95 px-2.5 py-1.5 backdrop-blur shadow-md focus-within:border-brand/60">
+        <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-2.5 py-1.5 shadow-md focus-within:border-brand/60">
           <Search size={14} className="shrink-0 text-muted" />
           <input
             value={localQ}
@@ -697,7 +1261,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
           </div>
         )}
         {searchOpen && (
-          <div className="mt-1.5 max-h-[52vh] overflow-y-auto scroll-thin rounded-xl border border-line bg-surface/98 p-1.5 shadow-xl backdrop-blur" role="listbox">
+          <div className="mt-1.5 max-h-[52vh] overflow-y-auto scroll-thin rounded-xl border border-line bg-surface p-1.5 shadow-xl" role="listbox">
             {!qLow && (
               <>
                 <div className="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-muted">Group by cluster</div>
@@ -749,7 +1313,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       </div>
 
       {/* Floating Canvas Controls (Zoom In, Zoom Out, Reset Fit, Full Screen) */}
-      <div className="absolute right-3.5 top-3.5 z-20 flex items-center gap-1.5 rounded-xl border border-line bg-surface/90 p-1 backdrop-blur shadow-md">
+      <div className="absolute right-3.5 top-3.5 z-20 flex items-center gap-1.5 rounded-xl border border-line bg-surface p-1 shadow-md">
         <button
           type="button"
           onClick={(e) => {
@@ -806,7 +1370,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
 
       {/* In Fullscreen Mode: Floating Overlay Header Banner */}
       {isFullscreen && (
-        <div className="absolute left-4 top-4 z-20 flex items-center gap-2.5 rounded-xl border border-line bg-surface/90 px-3.5 py-1.5 backdrop-blur shadow-md pointer-events-auto">
+        <div className="absolute left-4 top-4 z-20 flex items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-1.5 shadow-md pointer-events-auto">
           <span className="h-2 w-2 rounded-full bg-brand animate-pulse" />
           <span className="font-bold text-xs text-ink tracking-tight">Finance Ontology Graph</span>
           <span className="text-[11px] text-muted hidden sm:inline">— Press Esc or click Exit to return</span>
@@ -816,7 +1380,7 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       {/* In Fullscreen Mode: Floating Details Panel when a node is selected */}
       {isFullscreen && selectedNodeData && (
         <aside
-          className="absolute right-4 top-16 w-[380px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-5.5rem)] h-fit z-30 flex flex-col rounded-2xl border border-line bg-surface/95 p-5 backdrop-blur-md shadow-2xl overflow-y-auto scroll-thin animate-in fade-in slide-in-from-right-4 duration-200"
+          className="absolute right-4 top-16 w-[380px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-5.5rem)] h-fit z-30 flex flex-col rounded-2xl border border-line bg-surface p-5 shadow-2xl overflow-y-auto scroll-thin animate-in fade-in slide-in-from-right-4 duration-200"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-start justify-between gap-3 mb-2">
@@ -936,362 +1500,15 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
         </aside>
       )}
 
-
-      {/* SVG Canvas Inner Viewport with Hardware-Accelerated Transform */}
-      <div
-        className="origin-top-left will-change-transform"
-        style={{
-          transform: `translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale})`,
-          width: W,
-          height: H,
-        }}
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox={`0 0 ${W} ${H}`}
-          width={W}
-          height={H}
-          className="overflow-visible"
-        >
-          <defs>
-            <marker
-              id="ont-arr"
-              viewBox="0 0 10 10"
-              refX="8.5"
-              refY="5"
-              markerWidth="6.5"
-              markerHeight="6.5"
-              orient="auto-start-reverse"
-            >
-              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
-            </marker>
-          </defs>
-
-          {/* Central Master-Data Spine Halo & Label */}
-          {(!propNodes || spineMeta?.hasNodes) && (
-            <>
-              <circle
-                cx={spineMeta.cx ?? CX}
-                cy={spineMeta.cy ?? CY}
-                r={spineMeta.r || 255}
-                fill={spineMeta.c}
-                opacity={isDark ? '0.12' : '0.06'}
-                className={propNodes?.length ? (draggingKey ? 'cursor-grabbing' : 'cursor-grab') : 'pointer-events-none'}
-                onPointerDown={(e) => startClusterDrag(baseLayout.nodes.find((n) => String(n.d).toLowerCase().includes('spine'))?.d || 'spine', e)}
-              />
-              {!hideDomainLabels && (
-                <text
-                  x={spineMeta.cx ?? CX}
-                  y={(spineMeta.cy ?? CY) + 8}
-                  textAnchor="middle"
-                  fill={spineMeta.c}
-                  opacity={isDark ? '0.85' : '0.6'}
-                  className="select-none pointer-events-none font-bold"
-                  style={{
-                    fontFamily: "'Barlow', 'Inter', sans-serif",
-                    fontSize: '15px',
-                    letterSpacing: '-0.02em',
-                  }}
-                >
-                  Finance master-data spine
-                </text>
-              )}
-            </>
-          )}
-
-          {/* Satellite Sub-Domain Halos & Labels (Pure Circular Halos) */}
-          {Object.entries(domMetas).map(([d, m]) => {
-            if (!m) return null
-            const isTargetDomain =
-              Array.isArray(activeDomains) && activeDomains.length > 0
-                ? activeDomains.map((k) => String(k).toLowerCase()).includes(d.toLowerCase())
-                : activeDomain === d
-            if (!showNeighbours && !isTargetDomain && activeDomain !== 'all' && (!activeDomains || activeDomains.length === 0)) return null
-
-            const isOutside = domainLabelPosition === 'outside'
-            let labelX = m.cx
-            let labelY = m.cy + m.r + 100
-            let textAnchor = 'middle'
-            let dominantBaseline = 'middle'
-
-            if (isOutside) {
-              const dx = m.cx - CX
-              const dy = m.cy - CY
-              const angle = Math.atan2(dy, dx)
-              const haloR = m.r + 72
-              const labelDist = haloR + 24
-              labelX = m.cx + Math.cos(angle) * labelDist
-              labelY = m.cy + Math.sin(angle) * labelDist
-
-              if (Math.cos(angle) > 0.3) {
-                textAnchor = 'start'
-              } else if (Math.cos(angle) < -0.3) {
-                textAnchor = 'end'
-              } else {
-                textAnchor = 'middle'
-              }
-
-              if (Math.sin(angle) < -0.55) {
-                dominantBaseline = 'auto'
-              } else if (Math.sin(angle) > 0.55) {
-                dominantBaseline = 'hanging'
-              } else {
-                dominantBaseline = 'middle'
-              }
-            }
-
-            return (
-              <g
-                key={`halo-${d}`}
-                className={`transition-opacity ${draggingKey === d ? 'cursor-grabbing' : propNodes?.length ? 'cursor-grab' : onDomainClick ? 'cursor-pointer' : 'pointer-events-none'}`}
-                onPointerDown={(e) => startClusterDrag(d, e)}
-                onClick={(e) => handleDomainClick(d, m, e)}
-              >
-                <circle
-                  cx={m.cx}
-                  cy={m.cy}
-                  r={m.r + 72}
-                  fill={m.c}
-                  opacity={isTargetDomain ? (isDark ? '0.18' : '0.11') : (isDark ? '0.08' : '0.055')}
-                  className={onDomainClick || propNodes?.length ? 'pointer-events-auto hover:opacity-25 transition-opacity' : ''}
-                />
-                {!hideDomainLabels && (
-                  <text
-                    x={labelX}
-                    y={labelY}
-                    textAnchor={textAnchor}
-                    dominantBaseline={isOutside ? dominantBaseline : undefined}
-                    fill={m.c}
-                    opacity={isTargetDomain ? '1' : '0.85'}
-                    className={`select-none font-bold ${onDomainClick || propNodes?.length ? 'pointer-events-auto hover:opacity-100 transition-opacity' : ''}`}
-                    style={{
-                      fontFamily: "'Barlow', 'Inter', sans-serif",
-                      fontSize: isOutside ? '14px' : '15px',
-                      fontWeight: isTargetDomain ? 700 : 600,
-                      letterSpacing: '-0.02em',
-                      filter: isDark
-                        ? 'drop-shadow(0 2px 4px rgba(0,0,0,0.9))'
-                        : 'drop-shadow(0 1px 2px rgba(255,255,255,0.9))',
-                    }}
-                  >
-                    {m.n}
-                  </text>
-                )}
-              </g>
-            )
-          })}
-
-          {/* Edges Layer (Curved Quadratic Bezier Arrows) */}
-          <g className="edges-layer">
-            {edges.map((e) => {
-              if (!showNeighbours && visibleSet && (!visibleSet.has(e.srcId) || !visibleSet.has(e.tgtId))) {
-                return null
-              }
-              const aOk = !visibleSet || visibleSet.has(e.srcId) || neighbourSet.has(e.srcId)
-              const bOk = !visibleSet || visibleSet.has(e.tgtId) || neighbourSet.has(e.tgtId)
-              const isShown = aOk && bOk
-
-              let isDim = false
-              if (visibleSet) {
-                const strong = visibleSet.has(e.srcId) || visibleSet.has(e.tgtId)
-                if (!isShown || !strong) isDim = true
-              }
-
-              let isFlowHighlighted = false
-              if (flowNodeIds) {
-                if (flowNodeIds.has(e.srcId) && flowNodeIds.has(e.tgtId)) {
-                  isFlowHighlighted = true
-                } else {
-                  isDim = true
-                }
-              }
-
-              let isSearchHit = false
-              if (hl) {
-                isSearchHit = hl.core.has(e.srcId) || hl.core.has(e.tgtId)
-                isDim = !isSearchHit
-              }
-
-              const isTouchesSelected = selId && (e.srcId === selId || e.tgtId === selId)
-              const isHighlighted = isFlowHighlighted || isSearchHit || (isTouchesSelected && !isDim)
-
-              const edgeColor = isHighlighted ? themeColors.accent : themeColors.edge
-
-              return (
-                <g key={e.id}>
-                  <path
-                    d={e.d}
-                    markerEnd="url(#ont-arr)"
-                    style={{
-                      color: edgeColor,
-                      stroke: edgeColor,
-                      strokeWidth: isHighlighted ? 2.4 : 1.15,
-                      opacity: isDim ? 0.05 : isHighlighted ? 1 : 0.5,
-                      fill: 'none',
-                      strokeDasharray: isFlowHighlighted ? '6 4' : undefined,
-                      transition: 'stroke 0.2s, stroke-width 0.2s, opacity 0.2s',
-                    }}
-                  />
-                  {/* Label shown on curve arch when touched by selection or active in flow */}
-                  {(isTouchesSelected || isFlowHighlighted || (isSearchHit && hl.core.size <= 3)) && !isDim && (
-                    <text
-                      x={e.mx}
-                      y={e.my - 4}
-                      textAnchor="middle"
-                      className="select-none pointer-events-none font-medium text-[10px]"
-                      style={{
-                        fill: themeColors.accent,
-                        paintOrder: 'stroke',
-                        stroke: themeColors.card,
-                        strokeWidth: '3.5px',
-                        fontFamily: "'Inter', sans-serif",
-                      }}
-                    >
-                      {e.label}
-                    </text>
-                  )}
-                </g>
-              )
-            })}
-          </g>
-
-          {/* Nodes Layer */}
-          <g className="nodes-layer">
-            {nodes.map((n) => {
-              if (!showNeighbours && visibleSet && !visibleSet.has(n.id)) {
-                return null
-              }
-              const meta = domMetas[n.d] || DOMMETA[n.d] || DOMMETA.spine
-              const isDiscrepancy = n.gap_status === 'missing' || n.gap_status === 'new' || n.is_discrepancy || n.gap_color === '#ef4444' || n.color === '#ef4444'
-              const nodeColor = isDiscrepancy ? '#ef4444' : (n.color || meta?.c || '#3B82F6')
-              const isSelected = selId === n.id
-              const isFound = searchMatches?.has(n.id)
-
-              let isDim = false
-              let isNeighbour = false
-
-              if (visibleSet) {
-                if (visibleSet.has(n.id)) {
-                  // regular visible
-                } else if (neighbourSet.has(n.id)) {
-                  isNeighbour = true
-                } else {
-                  isDim = true
-                }
-              }
-
-              if (flowNodeIds) {
-                if (!flowNodeIds.has(n.id)) {
-                  if (visibleSet && !visibleSet.has(n.id) && !neighbourSet.has(n.id)) {
-                    isDim = true
-                  } else {
-                    isNeighbour = true
-                  }
-                }
-              }
-
-              let opacity = isDim ? 0.1 : isNeighbour ? 0.38 : 1
-              const isHit = hl?.core.has(n.id)
-              if (hl) opacity = isHit ? 1 : hl.near.has(n.id) ? 0.5 : 0.1
-              const strokeWidth = isDiscrepancy ? 2.8 : (isSelected ? 3.2 : isHit ? 3 : isFound ? 2.6 : 1.6)
-
-              return (
-                <g
-                  key={n.id}
-                  className="gnode cursor-pointer transition-opacity duration-150"
-                  style={{
-                    opacity,
-                    pointerEvents: isDim && !hl ? 'none' : 'auto',
-                  }}
-                  onClick={(e) => handleNodeClick(e, n.id)}
-                >
-                  <rect
-                    x={n.x - n.w / 2}
-                    y={n.y - n.h / 2}
-                    width={n.w}
-                    height={n.h}
-                    rx={9}
-                    stroke={isSelected ? themeColors.accent : nodeColor}
-                    strokeWidth={strokeWidth}
-                    strokeDasharray={isFound && !isHit ? '5 3' : (n.gap_status === 'missing' ? '6 3' : undefined)}
-                    style={{
-                      fill: isDiscrepancy
-                        ? (isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2')
-                        : themeColors.card,
-                      filter: isDiscrepancy
-                        ? 'drop-shadow(0 0 10px rgba(239, 68, 68, 0.55))'
-                        : isSelected
-                          ? `drop-shadow(0 0 10px ${nodeColor}88)`
-                          : isDark
-                            ? 'drop-shadow(0 1px 2px rgba(0,0,0,0.35))'
-                            : 'drop-shadow(0 1px 1.5px rgba(0,0,0,0.12))',
-                      transition: 'stroke 0.2s, stroke-width 0.2s',
-                    }}
-                  />
-                  {/* Colored indicator dot */}
-                  <circle
-                    cx={n.x - n.w / 2 + 11}
-                    cy={n.y - n.h / 2 + 10}
-                    r={isDiscrepancy ? 4 : 3.4}
-                    fill={nodeColor}
-                  />
-                  {/* Discrepancy Badge */}
-                  {isDiscrepancy && (
-                    <g transform={`translate(${n.x + n.w / 2 - 42}, ${n.y - n.h / 2 - 8})`}>
-                      <rect width={42} height={14} rx={3} fill="#ef4444" />
-                      <text x={21} y={10} textAnchor="middle" fill="#ffffff" fontSize="8" fontWeight="bold">
-                        {n.gap_status === 'missing' ? 'MISSING' : 'NEW'}
-                      </text>
-                    </g>
-                  )}
-                  {/* Label (1 or 2 lines) */}
-                  {n.l2 ? (
-                    <>
-                      <text
-                        x={n.x}
-                        y={n.y - 3}
-                        textAnchor="middle"
-                        className="pointer-events-none select-none text-[12px] font-semibold"
-                        style={{
-                          fill: themeColors.text,
-                          fontFamily: "'Inter', system-ui, sans-serif",
-                        }}
-                      >
-                        {n.l1}
-                      </text>
-                      <text
-                        x={n.x}
-                        y={n.y + 11}
-                        textAnchor="middle"
-                        className="pointer-events-none select-none text-[12px] font-semibold"
-                        style={{
-                          fill: themeColors.text,
-                          fontFamily: "'Inter', system-ui, sans-serif",
-                        }}
-                      >
-                        {n.l2}
-                      </text>
-                    </>
-                  ) : (
-                    <text
-                      x={n.x}
-                      y={n.y + 4}
-                      textAnchor="middle"
-                      className="pointer-events-none select-none text-[12px] font-semibold"
-                      style={{
-                        fill: themeColors.text,
-                        fontFamily: "'Inter', system-ui, sans-serif",
-                      }}
-                    >
-                      {n.l1}
-                    </text>
-                  )}
-                </g>
-              )
-            })}
-          </g>
-        </svg>
-      </div>
+      {/* Viewport-sized HiDPI HTML5 Canvas */}
+      <canvas
+        ref={canvasElRef}
+        className="block h-full w-full cursor-grab"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerLeave={onPointerLeave}
+      />
     </div>
   )
 })
