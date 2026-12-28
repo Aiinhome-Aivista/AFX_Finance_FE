@@ -229,15 +229,15 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
     return { core, near }
   }, [focusGroup, pickedId, qLow, nodeHits, nodes, byId, adj])
 
-  // Colors tuned to Matte Titanium Grey (Dark) and Clean Paper (Light)
+  // Colors tuned to Matte Titanium Grey (Dark) and Crisp Slate Paper (Light)
   const themeColors = useMemo(() => ({
-    bg: isDark ? '#262C34' : '#F4F7FC',
+    bg: isDark ? '#262C34' : '#EEF2F7',
     card: isDark ? '#363E4A' : '#FFFFFF',
-    text: isDark ? '#FFFFFF' : '#122991',
-    muted: isDark ? '#ADBCC7' : '#4A5878',
-    border: isDark ? '#556070' : '#D8DFEA',
-    accent: isDark ? '#10B981' : '#5A8AC3',
-    edge: isDark ? '#8E9DB0' : '#8CA0C0',
+    text: isDark ? '#FFFFFF' : '#0F172A',
+    muted: isDark ? '#ADBCC7' : '#475569',
+    border: isDark ? '#556070' : '#CBD5E1',
+    accent: isDark ? '#10B981' : '#059669',
+    edge: isDark ? '#8E9DB0' : '#64748B',
   }), [isDark])
 
   // Keep latest render state accessible from the rAF draw loop without recreating callbacks
@@ -317,14 +317,26 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       ctx.beginPath()
       ctx.arc(scx, scy, sr, 0, Math.PI * 2)
       ctx.fillStyle = curSpineMeta.c
-      ctx.globalAlpha = isDraggable && hoveredCluster === spineKey ? 0.25 : curDark ? 0.12 : 0.06
+      ctx.globalAlpha = isDraggable && hoveredCluster === spineKey ? 0.25 : curDark ? 0.12 : 0.11
       ctx.fill()
+      if (!curDark) {
+        ctx.strokeStyle = curSpineMeta.c
+        ctx.globalAlpha = isDraggable && hoveredCluster === spineKey ? 0.5 : 0.3
+        ctx.lineWidth = Math.max(2, Math.min(8, 1.2 / scale))
+        ctx.stroke()
+      }
       if (!curHideLabels) {
-        ctx.globalAlpha = curDark ? 0.85 : 0.6
-        ctx.fillStyle = curSpineMeta.c
+        ctx.globalAlpha = curDark ? 0.85 : 0.92
         ctx.font = "700 15px 'Barlow', 'Inter', sans-serif"
         ctx.textAlign = 'center'
         ctx.textBaseline = 'alphabetic'
+        if (!curDark) {
+          ctx.lineJoin = 'round'
+          ctx.lineWidth = 4
+          ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+          ctx.strokeText('Finance master-data spine', scx, scy + 8)
+        }
+        ctx.fillStyle = curSpineMeta.c
         ctx.fillText('Finance master-data spine', scx, scy + 8)
       }
       ctx.restore()
@@ -345,8 +357,14 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       ctx.beginPath()
       ctx.arc(m.cx, m.cy, haloR, 0, Math.PI * 2)
       ctx.fillStyle = m.c
-      ctx.globalAlpha = hoveredCluster === d ? 0.25 : isTargetDomain ? (curDark ? 0.18 : 0.11) : curDark ? 0.08 : 0.055
+      ctx.globalAlpha = hoveredCluster === d ? 0.25 : isTargetDomain ? (curDark ? 0.18 : 0.2) : curDark ? 0.08 : 0.12
       ctx.fill()
+      if (!curDark) {
+        ctx.strokeStyle = m.c
+        ctx.globalAlpha = hoveredCluster === d ? 0.55 : isTargetDomain ? 0.48 : 0.32
+        ctx.lineWidth = Math.max(2, Math.min(8, 1.2 / scale))
+        ctx.stroke()
+      }
 
       if (!curHideLabels) {
         let labelX = m.cx
@@ -365,13 +383,13 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
           textBaseline = sinA < -0.55 ? 'alphabetic' : sinA > 0.55 ? 'hanging' : 'middle'
         }
 
-        ctx.globalAlpha = hoveredCluster === d || isTargetDomain ? 1 : 0.85
-        ctx.font = `${isTargetDomain ? 700 : 600} ${isOutside ? 14 : 15}px 'Barlow', 'Inter', sans-serif`
+        ctx.globalAlpha = hoveredCluster === d || isTargetDomain || !curDark ? 1 : 0.85
+        ctx.font = `${isTargetDomain || !curDark ? 700 : 600} ${isOutside ? 14 : 15}px 'Barlow', 'Inter', sans-serif`
         ctx.textAlign = textAlign
         ctx.textBaseline = textBaseline
         ctx.lineJoin = 'round'
-        ctx.lineWidth = 3
-        ctx.strokeStyle = curDark ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.9)'
+        ctx.lineWidth = curDark ? 3 : 4
+        ctx.strokeStyle = curDark ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.96)'
         ctx.strokeText(m.n, labelX, labelY)
         ctx.fillStyle = m.c
         ctx.fillText(m.n, labelX, labelY)
@@ -421,9 +439,13 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       const isHighlighted = isFlowHighlighted || isSearchHit || (isTouchesSelected && !isDim)
       const edgeColor = isHighlighted ? tc.accent : tc.edge
 
-      ctx.globalAlpha = isDim ? 0.05 : isHighlighted ? 1 : 0.5
+      ctx.globalAlpha = isDim ? (curDark ? 0.05 : 0.08) : isHighlighted ? 1 : curDark ? 0.5 : 0.62
       ctx.strokeStyle = edgeColor
-      ctx.lineWidth = isHighlighted ? 2.4 : 1.15
+      ctx.lineWidth = isHighlighted
+        ? (curDark ? 2.4 : 2.6)
+        : curDark
+          ? 1.15
+          : Math.max(1.3, Math.min(2.4, 0.35 / scale))
       ctx.setLineDash(isFlowHighlighted ? [6, 4] : [])
 
       ctx.beginPath()
@@ -542,14 +564,16 @@ const OntologyGraphCanvas = forwardRef(function OntologyGraphCanvas(
       }
 
       ctx.strokeStyle = isSelected ? tc.accent : nodeColor
-      ctx.lineWidth = strokeWidth
+      ctx.lineWidth = curDark
+        ? strokeWidth
+        : Math.max(strokeWidth + 0.4, Math.min(4.2, 0.55 / scale))
       ctx.setLineDash(isFound && !isHit ? [5, 3] : n.gap_status === 'missing' ? [6, 3] : [])
       ctx.stroke()
       ctx.setLineDash([])
 
       // Colored indicator dot
       ctx.beginPath()
-      ctx.arc(x0 + 11, y0 + 10, isDiscrepancy ? 4 : 3.4, 0, Math.PI * 2)
+      ctx.arc(x0 + 11, y0 + 10, isDiscrepancy ? 4.4 : curDark ? 3.4 : 4, 0, Math.PI * 2)
       ctx.fillStyle = nodeColor
       ctx.fill()
 
