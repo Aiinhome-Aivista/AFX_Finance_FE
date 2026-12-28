@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Loader2, Pencil, RefreshCw, RotateCcw } from 'lucide-react'
 import { analyst } from '../../api'
 import useAsync from '../common/useAsync'
+// import ConstraintCard from './ConstraintCard' // hidden for now (kept for future use)
 import ValueKpis from './ValueKpis'
 import KpiOntologyImpactGraph from './KpiOntologyImpactGraph'
 import { EDITABLE, editText, fmtNum, impactGraph, loadWhatIf, parseInput, saveWhatIf, unitOf } from '../../lib/kpiWhatIf'
@@ -203,11 +204,14 @@ export default function LiveKpis({ wf }) {
         </button>
         </div>
       </div>
+      {/* Hidden for now (kept for future use):
       {(() => { const n = (data.kpis || []).find((x) => x.snapshot_note)?.snapshot_note; return n ? (
         <p className={`mb-2 rounded-lg border px-3 py-1.5 text-[11px] ${(data.kpis || []).some((x) => x.snapshot === 'future_simulation') ? 'border-amber-500/40 bg-amber-500/10 text-amber-700' : 'border-line bg-surface text-muted'}`} data-testid="kpi-snapshot">{n}</p>
       ) : null })()}
+      */}
       {data.note && <p className="rounded-lg border border-line bg-surface p-3 text-sm text-muted">{data.note}</p>}
       {!edited && <p className="mb-3 text-[11px] text-muted">Click a value (OAR, DSO, payment terms, credit concentration, dealers) to try a different one: dependent KPIs update in red beside the originals.</p>}
+      {/* Hidden for now (kept for future use): {!asOf && <ConstraintCard constraint={data.constraint} />} */}
       {groups.map((g) => (
         <section key={g} className="mb-5">
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">{g}</h3>

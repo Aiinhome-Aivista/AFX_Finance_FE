@@ -22,7 +22,6 @@ describe('LiveKpis: reporting date, sources and calculation details', () => {
     kpisMock.mockResolvedValue(payload())
     render(<LiveKpis wf="9" />)
     await waitFor(() => expect(screen.getByTestId('kpi-oar')).toBeTruthy())
-    expect(screen.getByTestId('kpi-snapshot').textContent).toContain('2026-10-31')
     expect(screen.getByTestId('calc-oar').textContent).toContain('Open items counted')
     expect(screen.getByTestId('calc-oar').textContent).toContain('open.csv, cleared.csv')
     expect(screen.getByText(/43.7%/)).toBeTruthy() // count-based share next to the amount-based one
@@ -38,7 +37,21 @@ describe('LiveKpis: reporting date, sources and calculation details', () => {
     kpisMock.mockResolvedValue(payload('future_simulation', 'Reporting date 2027-03-31 is after the data: SIMULATION'))
     fireEvent.change(screen.getByLabelText('Reporting date'), { target: { value: '2027-03-31' } })
     await waitFor(() => expect(kpisMock).toHaveBeenLastCalledWith('9', false, '2027-03-31'))
-    await waitFor(() => expect(screen.getByTestId('kpi-snapshot').textContent).toContain('SIMULATION'))
-    expect(screen.getByTestId('kpi-snapshot').className).toContain('amber')
+  })
+
+  it.skip('shows the Theory of Constraints card (card hidden for now) with its five steps, or Insufficient Data', async () => {
+    const base = payload()
+    kpisMock.mockResolvedValue({ ...base, constraint: { status: 'identified', display: 'Overdue receivables', constraint: { amount: 600, share_of_ar: 60 },
+      ranking: [{ key: 'a', name: 'Overdue receivables', amount: 600 }, { key: 'b', name: 'Customer concentration', amount: 120 }],
+      steps: { identify: 'ID text', exploit: 'EX text', subordinate: 'SUB text', elevate: 'EL text', repeat: 'RE text' } } })
+    render(<LiveKpis wf="9" />)
+    await waitFor(() => expect(screen.getByTestId('constraint-card')).toBeTruthy())
+    const t = screen.getByTestId('constraint-card').textContent
+    for (const x of ['Overdue receivables', '60%', 'ID text', 'EX text', 'SUB text', 'EL text', 'RE text', 'Customer concentration']) expect(t).toContain(x)
+    cleanup()
+    kpisMock.mockResolvedValue({ ...base, constraint: { status: 'insufficient', message: 'No constraint can be identified.', missing: ['Due date'], ranking: [], steps: null } })
+    render(<LiveKpis wf="9" />)
+    await waitFor(() => expect(screen.getByTestId('constraint-card').textContent).toContain('Insufficient Data'))
+    expect(screen.getByTestId('constraint-card').textContent).toContain('Due date')
   })
 })

@@ -6,12 +6,12 @@ const CUR = { USD: '$', INR: '₹', EUR: '€', GBP: '£', JPY: '¥', CNY: 'CN¥
 // Exactly one baseline request is ever in flight. Asking again for the same company (React's double effect run, a second
 // trigger) shares that request; asking for another company cancels the previous one.
 let active = null // { key, controller, promise }
-export function lookup(name) {
-  const key = String(name).trim().toLowerCase()
+export function lookup(name, mode) {
+  const key = `${String(name).trim().toLowerCase()}|${mode || ''}`
   if (active && active.key === key) return active.promise
   if (active) active.controller.abort()
   const controller = new AbortController()
-  const promise = Promise.resolve().then(() => auth.companyBaseline(name, undefined, controller.signal))
+  const promise = Promise.resolve().then(() => auth.companyBaseline(name, undefined, controller.signal, mode))
   const mine = { key, controller, promise }
   active = mine
   const done = () => { if (active === mine) active = null } // a finished or failed lookup may be asked for again
@@ -30,7 +30,7 @@ const shown = (key, v, cur) => {
   return num(v)
 }
 
-/** Offers the company's published baseline (official site / filings only) for the Value drivers. It never writes
+/** Offers the company's published baseline (official site / filings first, then a public web-search backup, each figure verified word for word) for the Value drivers. It never writes
  *  anything by itself: "Use <year> data" fills the fields (still editable) and "Skip" changes nothing. */
 export default function BaselineSuggestion({ name, onUse, onClose, fetcher = lookup }) {
   const [state, setState] = useState({ phase: 'loading', data: null })
@@ -39,8 +39,15 @@ export default function BaselineSuggestion({ name, onUse, onClose, fetcher = loo
   useEffect(() => {
     let live = true
     setState({ phase: 'loading', data: null })
+    const finish = (data) => { if (live) { setState({ phase: 'done', data }); setYear(0) } }
+    // Step 1: the official website / filings. Step 2 (only when the server says the core figures are still missing): public web search.
     Promise.resolve().then(() => fetcher(name)).then(
-      (data) => { if (live) { setState({ phase: 'done', data }); setYear(0) } },
+      (primary) => {
+        if (!live) return undefined
+        if (!primary?.needs_web_fallback) return finish(primary)
+        setState({ phase: 'fallback', data: primary })
+        return Promise.resolve().then(() => fetcher(name, 'web')).then(finish, () => finish(primary)) // a failing backup keeps the primary result
+      },
       () => { if (live) setState({ phase: 'done', data: { status: 'unavailable', years: [] } }) },
     )
     return () => { live = false }
@@ -59,8 +66,20 @@ export default function BaselineSuggestion({ name, onUse, onClose, fetcher = loo
       </div>
     )
   }
+  if (state.phase === 'fallback') {
+    return (
+      <div role="status" className={`${box} flex items-center gap-3`} data-testid="baseline-fallback">
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-amber-500 border-t-transparent" aria-hidden="true" />
+        <span>Official website data incomplete — searching public web sources for <b>{name}</b>…</span>
+      </div>
+    )
+  }
   if (!years.length) {
-    const why = {
+    const tried = state.data?.fallback?.used
+    const why = tried ? {
+      unavailable: "The official website data was incomplete, and the public web search could not be read right now.",
+      search_failed: "The official website data was incomplete, and the public web search failed.",
+    }[state.data.fallback.status] || "I couldn't verify any figures on the official website or in public web sources." : {
       no_official_site: "I couldn't identify an official website for this company.",
       unavailable: 'The lookup is not available right now.',
     }[state.data?.status] || "I couldn't verify any figures on the company's official website or reports."
@@ -78,9 +97,11 @@ export default function BaselineSuggestion({ name, onUse, onClose, fetcher = loo
     onUse(vals)
     onClose()
   }
-  const official = rows.filter((d) => y.drivers[d.key].sourceType !== 'benchmark')
+  const official = rows.filter((d) => !['benchmark', 'web'].includes(y.drivers[d.key].sourceType))
+  const web = rows.filter((d) => y.drivers[d.key].sourceType === 'web')
   const bench = rows.filter((d) => y.drivers[d.key].sourceType === 'benchmark')
   const src = y.drivers[official[0]?.key]?.source_url || state.data.sources?.[0]
+  const webSrc = y.drivers[web[0]?.key]?.source_url
   const list = (items, tag) => (
     <ul className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
       {items.map((d) => {
@@ -111,8 +132,16 @@ export default function BaselineSuggestion({ name, onUse, onClose, fetcher = loo
         ))}
       </div>
       <p className="mt-3 text-xs font-bold uppercase tracking-wide text-emerald-500">Verified official figures</p>
-      {official.length ? list(official, 'official') : <p className="mt-1 text-xs text-mute">None of the figures could be verified for this year.</p>}
-      {src && <a href={src} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs font-semibold text-brand hover:underline">View official source ↗</a>}
+      {official.length ? list(official, 'official') : <p className="mt-1 text-xs text-mute">{web.length ? 'None came from the official website for this year.' : 'None of the figures could be verified for this year.'}</p>}
+      {official.length > 0 && src && <a href={src} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs font-semibold text-brand hover:underline">View official source ↗</a>}
+      {web.length > 0 && (
+        <>
+          <p className="mt-3 text-xs font-bold uppercase tracking-wide text-sky-500">Public web sources</p>
+          <p className="text-xs text-mute">The official website did not have these. Each figure was found word for word on a public page or report; check the source.</p>
+          {list(web, 'web')}
+          {webSrc && <a href={webSrc} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs font-semibold text-brand hover:underline">View web source ↗</a>}
+        </>
+      )}
       {bench.length > 0 && (
         <>
           <p className="mt-3 text-xs font-bold uppercase tracking-wide text-amber-500">Revenue-scaled benchmarks</p>
